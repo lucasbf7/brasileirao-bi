@@ -10,15 +10,21 @@ from dotenv import load_dotenv
 
 BASE_URL = "https://api.football-data.org/v4"
 RAW_DIR = Path("data/raw")
-DEFAULT_SEASONS = [2023, 2024, 2025, 2026]
-DEFAULT_COMPETITION = "BSA"
+from brasileirao_bi.config.seasons import (
+    COMPETITION,
+    get_extract_seasons,
+)
+
+DEFAULT_COMPETITION = COMPETITION
 
 
 def get_token() -> str:
     load_dotenv()
     token = os.getenv("FOOTBALL_DATA_TOKEN")
     if not token:
-        raise RuntimeError("FOOTBALL_DATA_TOKEN não encontrado. Confira seu .env na raiz do projeto.")
+        raise RuntimeError(
+            "FOOTBALL_DATA_TOKEN não encontrado. Confira seu .env na raiz do projeto."
+        )
     return token
 
 
@@ -55,12 +61,17 @@ def download_matches(season: int, headers: dict, competition: str) -> dict:
     return data
 
 
-def extract_raw(seasons: list[int] | None = None, competition: str = DEFAULT_COMPETITION) -> None:
+def extract_raw(
+    seasons: list[int] | None = None, competition: str = DEFAULT_COMPETITION
+) -> None:
     token = get_token()
     headers = {"X-Auth-Token": token}
 
     if seasons is None:
-        seasons = DEFAULT_SEASONS
+        seasons = get_extract_seasons()
+
+    if not seasons:
+        raise ValueError("Nenhuma temporada configurada para extração.")
 
     RAW_DIR.mkdir(parents=True, exist_ok=True)
 

@@ -10,8 +10,12 @@ from google.cloud import bigquery
 from brasileirao_bi.bq.client import get_bq_client, table_id
 
 RAW_DIR = Path("data/raw")
-DEFAULT_SEASONS = [2023, 2024, 2025, 2026]
-DEFAULT_COMPETITION = "BSA"
+from brasileirao_bi.config.seasons import (
+    COMPETITION,
+    get_extract_seasons,
+)
+
+DEFAULT_COMPETITION = COMPETITION
 
 
 def load_replace(client: bigquery.Client, df: pd.DataFrame, full_table_id: str) -> None:
@@ -36,18 +40,48 @@ def _ensure_table(
     full_table_id: str,
     schema: list[bigquery.SchemaField],
 ) -> None:
+    # Tipos equivalentes no BigQuery
+    type_aliases = {
+        "INT64": "INTEGER",
+        "INTEGER": "INTEGER",
+        "FLOAT64": "FLOAT",
+        "FLOAT": "FLOAT",
+        "BOOL": "BOOLEAN",
+        "BOOLEAN": "BOOLEAN",
+    }
+
+    def normalize_type(field_type: str) -> str:
+        field_type = field_type.upper()
+        return type_aliases.get(field_type, field_type)
+
     try:
         existing = client.get_table(full_table_id)
+
     except NotFound:
         client.create_table(
             bigquery.Table(full_table_id, schema=schema),
             exists_ok=True,
         )
+        print(f"[CREATE] Tabela criada: {full_table_id}")
         return
 
-    existing_fields = [(f.name, f.field_type) for f in existing.schema]
+    existing_fields = sorted(
+        (
+            field.name,
+            normalize_type(field.field_type),
+            field.mode,
+        )
+        for field in existing.schema
+    )
 
-    desired_fields = [(f.name, f.field_type) for f in schema]
+    desired_fields = sorted(
+        (
+            field.name,
+            normalize_type(field.field_type),
+            field.mode,
+        )
+        for field in schema
+    )
 
     if existing_fields != desired_fields:
         raise RuntimeError(
@@ -56,6 +90,8 @@ def _ensure_table(
             f"Esperado: {desired_fields}\n"
             "Carga interrompida. Nenhuma tabela será excluída."
         )
+
+    print(f"[OK] Schema validado: {full_table_id}")
 
 
 def _teams_rows(teams_payload: Dict[str, Any], season: int) -> List[Dict[str, Any]]:
@@ -105,7 +141,7 @@ def load_raw_tables(
       - raw_matches (todas as partidas do campeonato por temporada)
     """
     if seasons is None:
-        seasons = DEFAULT_SEASONS
+        seasons = get_extract_seasons()
 
     client = get_bq_client()
 
@@ -123,7 +159,9 @@ def load_raw_tables(
             team_rows.extend(_teams_rows(teams_data, season))
 
         if not matches_path.exists():
-            print(f"[SKIP] {matches_path} não existe.")
+            raise FileNotFoundError(
+                f"Arquivo obrigatório de partidas ausente: {matches_path}"
+            )
         else:
             matches_data = _load_json(matches_path)
             match_rows.extend(_matches_rows(matches_data, season))
@@ -212,7 +250,6 @@ def load_raw_tables(
 
     print("\n=== Criando camada RAW ===\n")
 
-
     if not df_teams.empty:
         load_upsert(
             client=client,
@@ -222,7 +259,7 @@ def load_raw_tables(
             key_columns=["team_id"],
             prevent_older_seasons=True,
         )
-    
+
     if not df_matches.empty:
         load_upsert(
             client=client,
@@ -298,6 +335,25 @@ def load_upsert(
           INSERT ({insert_columns})
           VALUES ({insert_values})
         """
+
+        if full_table_id.endswith(".raw_matches"):
+            validation_query = f"""
+            SELECT COUNT(*) AS regressions
+            FROM `{full_table_id}` T
+            INNER JOIN `{staging_table}` S
+              ON T.match_id = S.match_id
+            WHERE T.status = 'FINISHED'
+              AND S.status != 'FINISHED'
+            """
+
+            regressions = list(client.query(validation_query).result())[0].regressions
+
+            if regressions > 0:
+                raise RuntimeError(
+                    f"Carga bloqueada: {regressions} partidas "
+                    "finalizadas seriam substituídas por "
+                    "registros não finalizados."
+                )
 
         client.query(query).result()
 
