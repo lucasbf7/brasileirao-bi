@@ -29,6 +29,10 @@ def run_views_layer(client: bigquery.Client) -> None:
 
     create_view_from_file(client, "dim_teams.sql", "vw_dim_teams")
     create_view_from_file(client, "future_matches_next5_2026.sql", "vw_future_matches_next5_2026")
+    create_view_from_file(client, "historical_standings.sql", "vw_historical_standings")
+    create_view_from_file(client, "historical_position_stats.sql", "vw_historical_position_stats")
+    create_view_from_file(client, "historical_points_outcomes.sql", "vw_historical_points_outcomes")
+    create_view_from_file(client, "historical_thresholds.sql", "vw_historical_thresholds")
     create_view_from_file(client, "league_ppj_avg_2026.sql", "vw_league_ppj_avg_2026")
     create_view_from_file(client, "league_projection.sql", "vw_league_projection")
     create_view_from_file(client, "monte_carlo_matches_2026.sql", "vw_monte_carlo_matches_2026")
