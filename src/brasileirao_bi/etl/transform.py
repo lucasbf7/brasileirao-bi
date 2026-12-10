@@ -4,12 +4,22 @@ import argparse
 from typing import List, Optional, Dict, Callable
 
 from brasileirao_bi.bq.client import get_bq_client
-from brasileirao_bi.etl.transforms.mart import create_matches_enriched, create_fact_matches_running
+from brasileirao_bi.etl.transforms.mart import (
+    create_matches_enriched,
+    create_fact_matches_running,
+)
 from brasileirao_bi.etl.transforms.opponent import create_agg_opponent_score_23_25
-from brasileirao_bi.etl.transforms.hist import create_agg_hist_local_23_25, create_agg_hist_adv_local_23_25
+from brasileirao_bi.etl.transforms.hist import (
+    create_agg_hist_local_23_25,
+    create_agg_hist_adv_local_23_25,
+)
 from brasileirao_bi.etl.transforms.form import create_agg_form_2026
 from brasileirao_bi.etl.transforms.future import create_dim_future_matches_enriched
-from brasileirao_bi.etl.transforms.projection import create_fact_projection_matches, create_fact_projection_micro
+from brasileirao_bi.etl.transforms.projection import (
+    create_fact_projection_matches,
+    create_fact_projection_micro,
+)
+from brasileirao_bi.config.seasons import CURRENT_SEASON
 
 
 def parse_int_list(csv: Optional[str]) -> List[int]:
@@ -40,24 +50,20 @@ StepFunc = Callable[..., None]
 STEP_FUNCS: Dict[str, StepFunc] = {
     "matches_enriched": lambda c, **kw: create_matches_enriched(c),
     "fact_matches_running": lambda c, **kw: create_fact_matches_running(c),
-
     "agg_hist_local_23_25": lambda c, **kw: create_agg_hist_local_23_25(c),
     "agg_hist_adv_local_23_25": lambda c, **kw: create_agg_hist_adv_local_23_25(c),
     "agg_form_2026": lambda c, **kw: create_agg_form_2026(c),
-
     # Score de dificuldade por adversário (23-25) com shrinkage
     "agg_opponent_score_23_25": lambda c, **kw: create_agg_opponent_score_23_25(
         c,
         k_prior=kw.get("k_prior", 3),
     ),
-
     "dim_future_matches_enriched": lambda c, **kw: create_dim_future_matches_enriched(
         c,
         min_hist_games=kw.get("min_hist_games", 3),
         w_hist_fallback=kw.get("w_hist_fallback", 0.2),
         w_form_fallback=kw.get("w_form_fallback", 0.8),
     ),
-
     "fact_projection_matches": lambda c, **kw: create_fact_projection_matches(
         c,
         alpha_difficulty=kw.get("alpha_difficulty", 0.35),
@@ -70,13 +76,22 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         description="Build Brasileirão-BI BigQuery tables. No side effects unless you pass --all or --steps."
     )
-    parser.add_argument("--all", action="store_true", help="Run all steps in the correct order.")
+    parser.add_argument(
+        "--all", action="store_true", help="Run all steps in the correct order."
+    )
     parser.add_argument(
         "--steps",
         type=str,
         default="",
         help=f"Comma-separated list of steps. Options: {', '.join(STEP_FUNCS.keys())}",
     )
+
+    if CURRENT_SEASON != 2026:
+        raise RuntimeError(
+            f"Transformações ainda não migradas para {CURRENT_SEASON}. "
+            "Execute a migração das tabelas e dependências "
+            "antes de processar a nova temporada."
+        )
 
     # Params
     parser.add_argument(
@@ -97,7 +112,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         default=0.8,
         help="Weight for form PPJ component when using fallback history.",
     )
-    parser.add_argument("--k-prior", type=int, default=3, help="Shrinkage prior games for opponent score (min sample).")
+    parser.add_argument(
+        "--k-prior",
+        type=int,
+        default=3,
+        help="Shrinkage prior games for opponent score (min sample).",
+    )
     parser.add_argument(
         "--alpha-difficulty",
         type=float,
@@ -133,8 +153,14 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     w_hist_fallback = float(args.w_hist_fallback)
     w_form_fallback = float(args.w_form_fallback)
-    if w_hist_fallback < 0 or w_form_fallback < 0 or (w_hist_fallback + w_form_fallback) == 0:
-        raise ValueError("Invalid fallback weights. Use non-negative --w-hist-fallback/--w-form-fallback and not both zero.")
+    if (
+        w_hist_fallback < 0
+        or w_form_fallback < 0
+        or (w_hist_fallback + w_form_fallback) == 0
+    ):
+        raise ValueError(
+            "Invalid fallback weights. Use non-negative --w-hist-fallback/--w-form-fallback and not both zero."
+        )
     s_fb = w_hist_fallback + w_form_fallback
     w_hist_fallback = w_hist_fallback / s_fb
     w_form_fallback = w_form_fallback / s_fb
@@ -154,14 +180,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     min_games_2026 = int(args.min_games_2026)
     if min_games_2026 < 1:
         raise ValueError("--min-games-2026 must be >= 1")
-    
+
     print("\n=== Criando camada TRANSFORM ===\n")
 
     if args.all:
         ordered = [
             "matches_enriched",
             "fact_matches_running",
-
             "agg_hist_local_23_25",
             "agg_hist_adv_local_23_25",
             "agg_form_2026",
@@ -174,7 +199,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         requested = [s.strip() for s in args.steps.split(",") if s.strip()]
         unknown = [s for s in requested if s not in STEP_FUNCS]
         if unknown:
-            raise ValueError(f"Unknown steps: {unknown}. Valid: {list(STEP_FUNCS.keys())}")
+            raise ValueError(
+                f"Unknown steps: {unknown}. Valid: {list(STEP_FUNCS.keys())}"
+            )
         ordered = requested
 
     client = get_bq_client()

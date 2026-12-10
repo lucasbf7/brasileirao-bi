@@ -46,7 +46,7 @@ def create_fact_projection_matches(client, alpha_difficulty: float = 0.35) -> No
         ppj_hist_adv_local_23_25,
         saldo_gols_hist_adv_local_23_25,
         ppj_hist_fallback_local_23_25,
-        ppj_forma_2026,
+        ppj_forma_atual,
         ppj_hist_base,
         ppj_final_previsao,
         origem_ppj,

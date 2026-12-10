@@ -33,3 +33,11 @@ def get_extract_seasons() -> list[int]:
 def validate_current_season() -> None:
     if CURRENT_SEASON < 2026:
         raise ValueError(f"Temporada operacional inválida: {CURRENT_SEASON}")
+
+
+def operational_table_name(
+    base_name: str,
+    season: int | None = None,
+) -> str:
+    year = CURRENT_SEASON if season is None else season
+    return f"{base_name}_{year}"
