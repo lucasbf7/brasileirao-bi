@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from brasileirao_bi.bq.client import table_id
 from brasileirao_bi.etl.transforms.mart import run_query
+from brasileirao_bi.config.seasons import CURRENT_SEASON
 
 
 def create_dim_future_matches_enriched(
     client,
     min_hist_games: int = 3,
-    w_hist_fallback: float = 0.2,   # histórico fraco
-    w_form_fallback: float = 0.8,   # forma manda no fallback
+    w_hist_fallback: float = 0.2,  # histórico fraco
+    w_form_fallback: float = 0.8,  # forma manda no fallback
 ) -> None:
     query = f"""
     CREATE OR REPLACE TABLE `{table_id("dim_future_matches_enriched")}` AS
@@ -17,6 +18,7 @@ def create_dim_future_matches_enriched(
         SELECT *
         FROM `{table_id("fact_matches_running")}`
         WHERE is_played = 0
+          AND season = {CURRENT_SEASON}
     ),
 
     adv_local AS (
@@ -36,7 +38,7 @@ def create_dim_future_matches_enriched(
         SELECT
             team_id, is_home,
             ppj_hist_fallback_local
-        FROM `{table_id(".agg_hist_local_23_25")}`
+        FROM `{table_id("agg_hist_local_23_25")}`
         QUALIFY ROW_NUMBER() OVER (
             PARTITION BY team_id, is_home
             ORDER BY ppj_hist_fallback_local DESC
@@ -51,7 +53,7 @@ def create_dim_future_matches_enriched(
             ppj_acumulado_overall,
             pontos_acumulados,
             jogos_disputados
-        FROM `{table_id(".agg_form_2026")}`
+        FROM `{table_id("agg_form_2026")}`
         QUALIFY ROW_NUMBER() OVER (
             PARTITION BY team_id, is_home
             ORDER BY jogos_disputados DESC, pontos_acumulados DESC
@@ -64,7 +66,7 @@ def create_dim_future_matches_enriched(
             ppj_shrink,
             score_dificuldade,
             categoria
-        FROM `{table_id(".agg_opponent_score_23_25")}`
+        FROM `{table_id("agg_opponent_score_23_25")}`
         QUALIFY ROW_NUMBER() OVER (
             PARTITION BY team_id, opponent_team_id, is_home
             ORDER BY score_dificuldade DESC
@@ -105,10 +107,10 @@ def create_dim_future_matches_enriched(
                 f26.ppj_last5_local,
                 f26.ppj_last5_overall,
                 f26.ppj_acumulado_overall
-            ) AS ppj_forma_2026,
+            ) AS ppj_forma_atual,
 
-            f26.jogos_disputados AS jogos_disputados_2026,
-            f26.pontos_acumulados AS pontos_acumulados_2026,
+            f26.jogos_disputados AS jogos_disputados_atual,
+            f26.pontos_acumulados AS pontos_acumulados_atual,
 
             os.ppj_shrink AS ppj_vs_opp_shrink,
             os.score_dificuldade AS score_dificuldade_matchup,
@@ -138,14 +140,14 @@ def create_dim_future_matches_enriched(
 
             -- pesos dinâmicos (mantém comportamento)
             CASE
-                WHEN COALESCE(b.jogos_disputados_2026, 0) >= 10 THEN 0.60
-                WHEN COALESCE(b.jogos_disputados_2026, 0) >= 5  THEN 0.75
+                WHEN COALESCE(b.jogos_disputados_atual, 0) >= 10 THEN 0.60
+                WHEN COALESCE(b.jogos_disputados_atual, 0) >= 5  THEN 0.75
                 ELSE 0.90
             END AS w_form_dyn,
 
             CASE
-                WHEN COALESCE(b.jogos_disputados_2026, 0) >= 10 THEN 0.40
-                WHEN COALESCE(b.jogos_disputados_2026, 0) >= 5  THEN 0.25
+                WHEN COALESCE(b.jogos_disputados_atual, 0) >= 10 THEN 0.40
+                WHEN COALESCE(b.jogos_disputados_atual, 0) >= 5  THEN 0.25
                 ELSE 0.10
             END AS w_hist_dyn,
 
@@ -173,8 +175,8 @@ def create_dim_future_matches_enriched(
                 -- A) tem adv_local (mesmo que fraco): usa hist_effective + forma
                 WHEN b.ppj_hist_adv_local_23_25 IS NOT NULL THEN
                 ( (CASE
-                        WHEN COALESCE(b.jogos_disputados_2026, 0) >= 10 THEN 0.40
-                        WHEN COALESCE(b.jogos_disputados_2026, 0) >= 5  THEN 0.25
+                        WHEN COALESCE(b.jogos_disputados_atual, 0) >= 10 THEN 0.40
+                        WHEN COALESCE(b.jogos_disputados_atual, 0) >= 5  THEN 0.25
                         ELSE 0.10
                     END) * (
                     (
@@ -192,21 +194,21 @@ def create_dim_future_matches_enriched(
                 )
                 +
                 ( (CASE
-                        WHEN COALESCE(b.jogos_disputados_2026, 0) >= 10 THEN 0.60
-                        WHEN COALESCE(b.jogos_disputados_2026, 0) >= 5  THEN 0.75
+                        WHEN COALESCE(b.jogos_disputados_atual, 0) >= 10 THEN 0.60
+                        WHEN COALESCE(b.jogos_disputados_atual, 0) >= 5  THEN 0.75
                         ELSE 0.90
-                    END) * COALESCE(b.ppj_forma_2026, b.ppj_hist_adv_local_23_25, b.ppj_hist_fallback_local_23_25)
+                    END) * COALESCE(b.ppj_forma_atual, b.ppj_hist_adv_local_23_25, b.ppj_hist_fallback_local_23_25)
                 )
 
                 -- B) sem adv_local, mas tem fallback: fallback fraco + forma forte
                 WHEN b.ppj_hist_fallback_local_23_25 IS NOT NULL THEN
                 ({w_hist_fallback} * b.ppj_hist_fallback_local_23_25)
                 +
-                ({w_form_fallback} * COALESCE(b.ppj_forma_2026, b.ppj_hist_fallback_local_23_25))
+                ({w_form_fallback} * COALESCE(b.ppj_forma_atual, b.ppj_hist_fallback_local_23_25))
 
                 -- C) só forma
-                WHEN b.ppj_forma_2026 IS NOT NULL THEN
-                b.ppj_forma_2026
+                WHEN b.ppj_forma_atual IS NOT NULL THEN
+                b.ppj_forma_atual
 
                 -- D) nada
                 ELSE 1.5
@@ -215,7 +217,7 @@ def create_dim_future_matches_enriched(
             CASE
                 WHEN b.ppj_hist_adv_local_23_25 IS NOT NULL THEN 'HIST_ADV_LOCAL_(SHRUNK)+FORM_DYN'
                 WHEN b.ppj_hist_fallback_local_23_25 IS NOT NULL THEN 'HIST_FALLBACK_WEAK+FORM'
-                WHEN b.ppj_forma_2026 IS NOT NULL THEN 'FORM_ONLY_NO_HIST'
+                WHEN b.ppj_forma_atual IS NOT NULL THEN 'FORM_ONLY_NO_HIST'
                 ELSE 'BASELINE_NO_DATA'
             END AS origem_ppj
 
