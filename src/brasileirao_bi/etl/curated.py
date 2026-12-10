@@ -3,6 +3,7 @@ from __future__ import annotations
 from google.cloud import bigquery
 from brasileirao_bi.bq.client import table_id
 from brasileirao_bi.etl.transforms.mart import run_query
+from brasileirao_bi.config.seasons import CURRENT_SEASON
 
 
 def create_cur_team_overrides(client: bigquery.Client) -> None:
@@ -47,7 +48,7 @@ def create_cur_matches_2026(client):
         goals_home,
         goals_away
     FROM `{table_id("raw_matches")}`
-    WHERE season = 2026
+    WHERE season = {CURRENT_SEASON}
     """
     run_query(client, query, "cur_matches_2026")
 
@@ -342,6 +343,13 @@ def create_agg_team_season_hist_23_25(client: bigquery.Client) -> None:
 
 def run_curated_layer(client):
     print("\n=== Criando camada CURATED ===\n")
+
+    if CURRENT_SEASON != 2026:
+        raise RuntimeError(
+            "Camada curated ainda utiliza tabelas físicas "
+            "de 2026. Migração operacional necessária "
+            f"antes de processar {CURRENT_SEASON}."
+        )
 
     create_cur_matches_2026(client)
     create_cur_matches_hist(client)

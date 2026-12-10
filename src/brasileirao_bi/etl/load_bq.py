@@ -8,6 +8,7 @@ import pandas as pd
 from google.cloud import bigquery
 
 from brasileirao_bi.bq.client import get_bq_client, table_id
+from brasileirao_bi.config.seasons import CLOSED_SEASONS
 
 RAW_DIR = Path("data/raw")
 from brasileirao_bi.config.seasons import (
@@ -142,6 +143,21 @@ def load_raw_tables(
     """
     if seasons is None:
         seasons = get_extract_seasons()
+
+    closed_requested = sorted(set(seasons) & set(CLOSED_SEASONS))
+    active_seasons = [season for season in seasons if season not in CLOSED_SEASONS]
+
+    if closed_requested:
+        print(f"[PROTEGIDO] Temporadas encerradas ignoradas: " f"{closed_requested}")
+
+    if not active_seasons:
+        print(
+            "[SKIP] Nenhuma temporada aberta para carga. "
+            "As tabelas RAW permanecerão inalteradas."
+        )
+        return
+
+    seasons = active_seasons
 
     client = get_bq_client()
 
@@ -283,6 +299,16 @@ def load_upsert(
     if df.empty:
         print(f"[SKIP] Sem registros: {full_table_id}")
         return
+
+    if "season" in df.columns:
+        closed_rows = df[df["season"].isin(CLOSED_SEASONS)]
+
+        if not closed_rows.empty:
+            raise ValueError(
+                "Carga bloqueada: tentativa de modificar "
+                "temporadas encerradas: "
+                f"{sorted(closed_rows['season'].unique().tolist())}"
+            )
 
     if df.duplicated(subset=key_columns).any():
         raise ValueError(

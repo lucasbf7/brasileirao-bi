@@ -9,6 +9,10 @@ from brasileirao_bi.etl.curated import run_curated_layer
 from brasileirao_bi.etl.transform import main as transform_main
 from brasileirao_bi.etl.monte_carlo import run_monte_carlo
 from brasileirao_bi.etl.views import run_views_layer
+from brasileirao_bi.config.seasons import (
+    CURRENT_SEASON,
+    CLOSED_SEASONS,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -30,6 +34,25 @@ def main(argv: list[str] | None = None) -> int:
         or args.monte_carlo
         or args.views
     )
+
+    # Bloqueia uma migração parcial para outra temporada.
+    if CURRENT_SEASON != 2026 and (
+        do_all or args.curated or args.transform or args.monte_carlo or args.views
+    ):
+        raise RuntimeError(
+            f"Temporada {CURRENT_SEASON} ainda não ativada "
+            "nas transformações, Monte Carlo e views. "
+            "Execute a migração operacional antes."
+        )
+
+    # Não reconstruir todo o pipeline automaticamente
+    # após o fechamento da temporada.
+    if do_all and CURRENT_SEASON in CLOSED_SEASONS:
+        print(
+            f"[SKIP] Temporada {CURRENT_SEASON} encerrada. "
+            "Pipeline automático suspenso."
+        )
+        return 0
 
     if do_all or args.extract:
         extract_raw()

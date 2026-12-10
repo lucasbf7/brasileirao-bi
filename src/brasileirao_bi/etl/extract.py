@@ -8,6 +8,12 @@ from typing import Optional, Dict
 import requests
 from dotenv import load_dotenv
 
+from brasileirao_bi.config.seasons import (
+    COMPETITION,
+    CLOSED_SEASONS,
+    get_extract_seasons,
+)
+
 BASE_URL = "https://api.football-data.org/v4"
 RAW_DIR = Path("data/raw")
 from brasileirao_bi.config.seasons import (
@@ -72,6 +78,20 @@ def extract_raw(
 
     if not seasons:
         raise ValueError("Nenhuma temporada configurada para extração.")
+
+    active_seasons = [season for season in seasons if season not in CLOSED_SEASONS]
+
+    if len(active_seasons) != len(seasons):
+        print(
+            "[EXTRACT] Temporadas encerradas ignoradas: "
+            f"{sorted(set(seasons) & set(CLOSED_SEASONS))}"
+        )
+
+    if not active_seasons:
+        print("[SKIP] Nenhuma temporada aberta para extração.")
+        return
+
+    seasons = active_seasons
 
     RAW_DIR.mkdir(parents=True, exist_ok=True)
 
