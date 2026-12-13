@@ -1,21 +1,51 @@
 from __future__ import annotations
 
 from brasileirao_bi.bq.client import table_id
+from brasileirao_bi.config.environment import require_hml
+
+import re
 
 
 def run_query(client, query: str, label: str) -> None:
+    require_hml()
+
+    match = re.search(
+        r"CREATE\s+OR\s+REPLACE\s+TABLE\s+`([^`]+)`",
+        query,
+        flags=re.IGNORECASE,
+    )
+
+    if match:
+        actual_target = match.group(1)
+        expected_target = table_id(label)
+
+        if actual_target != expected_target:
+            raise RuntimeError(
+                "Destino da query diferente do esperado.\n"
+                f"Esperado: {expected_target}\n"
+                f"Encontrado: {actual_target}"
+            )
+
     job = client.query(query)
     job.result()
+
     print(f"OK: {label}")
 
 
-def create_matches_enriched(client) -> None:
+def create_matches_enriched(
+    client,
+    source_table: str = "raw_matches",
+    target_table: str = "matches_enriched",
+) -> None:
+
+    require_hml()
+
     """
     Base canonica por time (1 jogo => 2 linhas), multi-temporada e incluindo futuros.
     Fonte: raw_matches + dim_teams_latest
     """
     query = f"""
-    CREATE OR REPLACE TABLE `{table_id("matches_enriched")}` AS
+    CREATE OR REPLACE TABLE `{table_id(target_table)}` AS
     WITH m AS (
       SELECT
         match_id,
@@ -28,7 +58,7 @@ def create_matches_enriched(client) -> None:
         away_team_id,
         goals_home,
         goals_away
-      FROM `{table_id("raw_matches")}`
+      FROM `{table_id(source_table)}`
     ),
 
     base AS (
@@ -94,19 +124,26 @@ def create_matches_enriched(client) -> None:
     LEFT JOIN `{table_id("dim_teams_latest")}` o
       ON o.team_id = b.opponent_team_id
     """
-    run_query(client, query, "matches_enriched")
+    run_query(client, query, target_table)
 
 
-def create_fact_matches_running(client) -> None:
+def create_fact_matches_running(
+    client,
+    source_table: str = "matches_enriched",
+    target_table: str = "fact_matches_running",
+) -> None:
+
+    require_hml()
+
     query = f"""
-    CREATE OR REPLACE TABLE `{table_id("fact_matches_running")}` AS
+    CREATE OR REPLACE TABLE `{table_id(target_table)}` AS
     WITH base AS (
       SELECT
         *,
 
         CASE WHEN matchday <= 19 THEN 'Turno' ELSE 'Returno' END AS turno_returno,
         CASE WHEN matchday <= 19 THEN 1 ELSE 2 END AS ord_turno_returno
-      FROM `{table_id("matches_enriched")}`
+      FROM `{table_id(source_table)}`
     )
     SELECT
       base.*,
@@ -157,4 +194,4 @@ def create_fact_matches_running(client) -> None:
       ) AS ppj_ultimos_5
     FROM base;
     """
-    run_query(client, query, "fact_matches_running")
+    run_query(client, query, target_table)

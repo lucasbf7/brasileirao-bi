@@ -1,4 +1,5 @@
 from __future__ import annotations
+import re
 
 from brasileirao_bi.bq.client import table_id
 from brasileirao_bi.etl.transforms.mart import run_query
@@ -6,20 +7,42 @@ from brasileirao_bi.config.seasons import (
     CURRENT_SEASON,
     operational_table_name,
 )
+from brasileirao_bi.config.environment import require_hml
 
 
 def create_dim_future_matches_enriched(
     client,
     min_hist_games: int = 3,
-    w_hist_fallback: float = 0.2,  # histórico fraco
-    w_form_fallback: float = 0.8,  # forma manda no fallback
+    w_hist_fallback: float = 0.2,
+    w_form_fallback: float = 0.8,
+    source_matches: str = "fact_matches_running",
+    source_form: str | None = None,
+    target_table: str = "dim_future_matches_enriched",
 ) -> None:
+
+    require_hml()
+
+    source_form = (
+        source_form if source_form is not None else operational_table_name("agg_form")
+    )
+
+    tables = (source_matches, source_form, target_table)
+
+    if any(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) is None for name in tables):
+        raise ValueError("Nome de tabela inválido.")
+
+    if any(name.startswith("qa_") for name in tables):
+        if not all(name.startswith("qa_") for name in tables):
+            raise ValueError(
+                "Backtesting exige que partidas, forma "
+                "e destino utilizem tabelas qa_."
+            )
     query = f"""
-    CREATE OR REPLACE TABLE `{table_id("dim_future_matches_enriched")}` AS
+    CREATE OR REPLACE TABLE `{table_id(target_table)}` AS
     WITH
     future AS (
         SELECT *
-        FROM `{table_id("fact_matches_running")}`
+        FROM `{table_id(source_matches)}`
         WHERE is_played = 0
           AND season = {CURRENT_SEASON}
     ),
@@ -57,7 +80,7 @@ def create_dim_future_matches_enriched(
             ppj_acumulado_overall,
             pontos_acumulados,
             jogos_disputados
-        FROM `{table_id(operational_table_name("agg_form"))}`
+        FROM `{table_id(source_form)}`
         QUALIFY ROW_NUMBER() OVER (
             PARTITION BY team_id, is_home
             ORDER BY jogos_disputados DESC, pontos_acumulados DESC
@@ -245,4 +268,4 @@ def create_dim_future_matches_enriched(
         END AS resultado_esperado_matchup
     FROM scored s;
     """
-    run_query(client, query, "dim_future_matches_enriched")
+    run_query(client, query, target_table)

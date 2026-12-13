@@ -1,14 +1,33 @@
 from __future__ import annotations
+import re
 
 from brasileirao_bi.bq.client import table_id
 from brasileirao_bi.etl.transforms.mart import run_query
 from brasileirao_bi.config.seasons import (
     CURRENT_SEASON,
-    operational_table_name,
 )
+from brasileirao_bi.config.environment import require_hml
 
 
-def create_fact_projection_matches(client, alpha_difficulty: float = 0.35) -> None:
+def validate_qa_tables(*names: str) -> None:
+    for name in names:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+            raise ValueError(f"Nome de tabela inválido: {name}")
+
+    qa_flags = [name.startswith("qa_") for name in names]
+
+    if any(qa_flags) and not all(qa_flags):
+        raise ValueError(
+            "Execução QA exige que todas as origens " "e destinos sejam tabelas qa_."
+        )
+
+
+def create_fact_projection_matches(
+    client,
+    alpha_difficulty: float = 0.35,
+    source_table: str = "dim_future_matches_enriched",
+    target_table: str = "fact_projection_matches",
+) -> None:
     """
     Projeção por partida futura (uma linha por time por jogo futuro),
     partindo de dim_future_matches_enriched.
@@ -16,13 +35,16 @@ def create_fact_projection_matches(client, alpha_difficulty: float = 0.35) -> No
     Observação: aqui a granularidade já é "team-level" (team_id + opponent_team_id),
     então o output serve tanto pra tabela de próximos jogos quanto pra agregações.
     """
+    require_hml()
+    validate_qa_tables(source_table, target_table)
+
     query = f"""
-    CREATE OR REPLACE TABLE `{table_id("fact_projection_matches")}` AS
+    CREATE OR REPLACE TABLE `{table_id(target_table)}` AS
     WITH base AS (
         SELECT
             d.*,
             (1 - d.score_dificuldade_matchup) AS score_facilidade_matchup
-        FROM `{table_id("dim_future_matches_enriched")}` d
+        FROM `{table_id(source_table)}` d
     )
     SELECT
         match_id,
@@ -115,33 +137,42 @@ def create_fact_projection_matches(client, alpha_difficulty: float = 0.35) -> No
         END AS expected_result_bucket
     FROM base;
     """
-    run_query(client, query, "fact_projection_matches")
+    run_query(client, query, target_table)
 
 
-def create_fact_projection_micro(client) -> None:
+def create_fact_projection_micro(
+    client,
+    source_running: str = "fact_matches_running",
+    source_projection: str = "fact_projection_matches",
+    target_table: str = "fact_projection_micro",
+) -> None:
     """
     Projeção "micro" por (season, team_id):
       - estado atual (último jogo finalizado do time na temporada)
       - soma das expectativas dos jogos restantes
       - destino (classificação/objetivo) calculado em SQL
     """
+    require_hml()
+    validate_qa_tables(source_running, source_projection, target_table)
+
     query = f"""
-    CREATE OR REPLACE TABLE `{table_id("fact_projection_micro")}` AS
+    CREATE OR REPLACE TABLE `{table_id(target_table)}` AS
     WITH teams AS (
         SELECT
             season,
             team_id,
-            team_name,
-            team_short_name,
-            team_abbr,
-            games AS scheduled_games
-        FROM `{table_id(operational_table_name("agg_team_season"))}`
+            ANY_VALUE(team_name) AS team_name,
+            ANY_VALUE(team_short_name) AS team_short_name,
+            ANY_VALUE(team_abbr) AS team_abbr,
+            COUNT(DISTINCT match_id) AS scheduled_games
+        FROM `{table_id(source_running)}`
         WHERE season = {CURRENT_SEASON}
+        GROUP BY season, team_id
     ),
 
     last_state AS (
         SELECT *
-        FROM `{table_id("fact_matches_running")}`
+        FROM `{table_id(source_running)}`
         WHERE is_played = 1
           AND season = {CURRENT_SEASON}
         QUALIFY ROW_NUMBER() OVER (
@@ -161,7 +192,7 @@ def create_fact_projection_micro(client) -> None:
 
             SUM(expected_points_bucket) AS expected_points_bucket_remaining,
             SUM(expected_points_bucket_adj) AS expected_points_bucket_adj_remaining
-        FROM `{table_id("fact_projection_matches")}`
+        FROM `{table_id(source_projection)}`
         WHERE season = {CURRENT_SEASON}
         GROUP BY 1,2
     ),
@@ -176,28 +207,29 @@ def create_fact_projection_micro(client) -> None:
             COALESCE(ls.matchday, 0) AS matchday_atual,
             COALESCE(ls.pontos_acumulados, 0) AS points_so_far,
             COALESCE(ls.jogos_disputados, 0) AS games_played,
+            t.scheduled_games,
 
             COALESCE(f.games_remaining, 0) AS games_remaining,
 
             -- contínuo (base)
             COALESCE(f.expected_points_remaining, 0.0) AS expected_points_remaining,
             (COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_remaining, 0.0)) AS projected_points_total,
-            SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_remaining, 0.0)), 38) AS projected_ppj_total,
+            SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_remaining, 0.0)), NULLIF(t.scheduled_games, 0)) AS projected_ppj_total,
 
             -- contínuo (ajustado)
             COALESCE(f.expected_points_adj_remaining, 0.0) AS expected_points_adj_remaining,
             (COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_adj_remaining, 0.0)) AS projected_points_total_adj,
-            SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_adj_remaining, 0.0)), 38) AS projected_ppj_total_adj,
+            SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_adj_remaining, 0.0)), NULLIF(t.scheduled_games, 0)) AS projected_ppj_total_adj,
 
             -- discreto (base)
             COALESCE(f.expected_points_bucket_remaining, 0) AS expected_points_bucket_remaining,
             (COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_bucket_remaining, 0)) AS projected_points_total_bucket,
-            SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_bucket_remaining, 0)), 38) AS projected_ppj_total_bucket,
+            SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_bucket_remaining, 0)), NULLIF(t.scheduled_games, 0)) AS projected_ppj_total_bucket,
 
             -- discreto (ajustado)
             COALESCE(f.expected_points_bucket_adj_remaining, 0) AS expected_points_bucket_adj_remaining,
             (COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_bucket_adj_remaining, 0)) AS projected_points_total_bucket_adj,
-            SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_bucket_adj_remaining, 0)), 38) AS projected_ppj_total_bucket_adj,
+            SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_bucket_adj_remaining, 0)), NULLIF(t.scheduled_games, 0)) AS projected_ppj_total_bucket_adj,
 
             -- comparação base
             (
@@ -206,8 +238,8 @@ def create_fact_projection_micro(client) -> None:
             ) AS delta_points_continuous_vs_bucket,
 
             (
-              SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_remaining, 0.0)), 38)
-              - SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_bucket_remaining, 0)), 38)
+              SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_remaining, 0.0)), NULLIF(t.scheduled_games, 0))
+              - SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_bucket_remaining, 0)), NULLIF(t.scheduled_games, 0))
             ) AS delta_ppj_continuous_vs_bucket,
 
             -- comparação ajustada
@@ -217,8 +249,8 @@ def create_fact_projection_micro(client) -> None:
             ) AS delta_points_adj_vs_bucket_adj,
 
             (
-              SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_adj_remaining, 0.0)), 38)
-              - SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_bucket_adj_remaining, 0)), 38)
+              SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_adj_remaining, 0.0)), NULLIF(t.scheduled_games, 0))
+              - SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_bucket_adj_remaining, 0)), NULLIF(t.scheduled_games, 0))
             ) AS delta_ppj_adj_vs_bucket_adj
         FROM teams t
         LEFT JOIN last_state ls
@@ -242,4 +274,4 @@ def create_fact_projection_micro(client) -> None:
         END AS destino
     FROM base b;
     """
-    run_query(client, query, "fact_projection_micro")
+    run_query(client, query, target_table)
