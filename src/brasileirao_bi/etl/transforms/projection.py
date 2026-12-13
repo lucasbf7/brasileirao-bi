@@ -2,6 +2,10 @@ from __future__ import annotations
 
 from brasileirao_bi.bq.client import table_id
 from brasileirao_bi.etl.transforms.mart import run_query
+from brasileirao_bi.config.seasons import (
+    CURRENT_SEASON,
+    operational_table_name,
+)
 
 
 def create_fact_projection_matches(client, alpha_difficulty: float = 0.35) -> None:
@@ -42,10 +46,10 @@ def create_fact_projection_matches(client, alpha_difficulty: float = 0.35) -> No
         opp_team_short_name,
         opp_team_abbr,
 
-        hist_jogos_adv_local_23_25,
-        ppj_hist_adv_local_23_25,
-        saldo_gols_hist_adv_local_23_25,
-        ppj_hist_fallback_local_23_25,
+        hist_jogos_adv_local,
+        ppj_hist_adv_local,
+        saldo_gols_hist_adv_local,
+        ppj_hist_fallback_local,
         ppj_forma_atual,
         ppj_hist_base,
         ppj_final_previsao,
@@ -123,10 +127,23 @@ def create_fact_projection_micro(client) -> None:
     """
     query = f"""
     CREATE OR REPLACE TABLE `{table_id("fact_projection_micro")}` AS
-    WITH last_state AS (
+    WITH teams AS (
+        SELECT
+            season,
+            team_id,
+            team_name,
+            team_short_name,
+            team_abbr,
+            games AS scheduled_games
+        FROM `{table_id(operational_table_name("agg_team_season"))}`
+        WHERE season = {CURRENT_SEASON}
+    ),
+
+    last_state AS (
         SELECT *
         FROM `{table_id("fact_matches_running")}`
         WHERE is_played = 1
+          AND season = {CURRENT_SEASON}
         QUALIFY ROW_NUMBER() OVER (
             PARTITION BY season, team_id
             ORDER BY matchday DESC, match_date DESC, match_id DESC
@@ -145,67 +162,71 @@ def create_fact_projection_micro(client) -> None:
             SUM(expected_points_bucket) AS expected_points_bucket_remaining,
             SUM(expected_points_bucket_adj) AS expected_points_bucket_adj_remaining
         FROM `{table_id("fact_projection_matches")}`
+        WHERE season = {CURRENT_SEASON}
         GROUP BY 1,2
     ),
     base AS (
         SELECT
-            ls.season,
-            ls.team_id,
-            ls.team_name,
-            ls.team_short_name,
-            ls.team_abbr,
+            t.season,
+            t.team_id,
+            t.team_name,
+            t.team_short_name,
+            t.team_abbr,
 
-            ls.matchday AS matchday_atual,
-            ls.pontos_acumulados AS points_so_far,
-            ls.jogos_disputados AS games_played,
+            COALESCE(ls.matchday, 0) AS matchday_atual,
+            COALESCE(ls.pontos_acumulados, 0) AS points_so_far,
+            COALESCE(ls.jogos_disputados, 0) AS games_played,
 
             COALESCE(f.games_remaining, 0) AS games_remaining,
 
             -- contínuo (base)
             COALESCE(f.expected_points_remaining, 0.0) AS expected_points_remaining,
-            (ls.pontos_acumulados + COALESCE(f.expected_points_remaining, 0.0)) AS projected_points_total,
-            SAFE_DIVIDE((ls.pontos_acumulados + COALESCE(f.expected_points_remaining, 0.0)), 38) AS projected_ppj_total,
+            (COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_remaining, 0.0)) AS projected_points_total,
+            SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_remaining, 0.0)), 38) AS projected_ppj_total,
 
             -- contínuo (ajustado)
             COALESCE(f.expected_points_adj_remaining, 0.0) AS expected_points_adj_remaining,
-            (ls.pontos_acumulados + COALESCE(f.expected_points_adj_remaining, 0.0)) AS projected_points_total_adj,
-            SAFE_DIVIDE((ls.pontos_acumulados + COALESCE(f.expected_points_adj_remaining, 0.0)), 38) AS projected_ppj_total_adj,
+            (COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_adj_remaining, 0.0)) AS projected_points_total_adj,
+            SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_adj_remaining, 0.0)), 38) AS projected_ppj_total_adj,
 
             -- discreto (base)
             COALESCE(f.expected_points_bucket_remaining, 0) AS expected_points_bucket_remaining,
-            (ls.pontos_acumulados + COALESCE(f.expected_points_bucket_remaining, 0)) AS projected_points_total_bucket,
-            SAFE_DIVIDE((ls.pontos_acumulados + COALESCE(f.expected_points_bucket_remaining, 0)), 38) AS projected_ppj_total_bucket,
+            (COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_bucket_remaining, 0)) AS projected_points_total_bucket,
+            SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_bucket_remaining, 0)), 38) AS projected_ppj_total_bucket,
 
             -- discreto (ajustado)
             COALESCE(f.expected_points_bucket_adj_remaining, 0) AS expected_points_bucket_adj_remaining,
-            (ls.pontos_acumulados + COALESCE(f.expected_points_bucket_adj_remaining, 0)) AS projected_points_total_bucket_adj,
-            SAFE_DIVIDE((ls.pontos_acumulados + COALESCE(f.expected_points_bucket_adj_remaining, 0)), 38) AS projected_ppj_total_bucket_adj,
+            (COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_bucket_adj_remaining, 0)) AS projected_points_total_bucket_adj,
+            SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_bucket_adj_remaining, 0)), 38) AS projected_ppj_total_bucket_adj,
 
             -- comparação base
             (
-              (ls.pontos_acumulados + COALESCE(f.expected_points_remaining, 0.0))
-              - (ls.pontos_acumulados + COALESCE(f.expected_points_bucket_remaining, 0))
+              (COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_remaining, 0.0))
+              - (COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_bucket_remaining, 0))
             ) AS delta_points_continuous_vs_bucket,
 
             (
-              SAFE_DIVIDE((ls.pontos_acumulados + COALESCE(f.expected_points_remaining, 0.0)), 38)
-              - SAFE_DIVIDE((ls.pontos_acumulados + COALESCE(f.expected_points_bucket_remaining, 0)), 38)
+              SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_remaining, 0.0)), 38)
+              - SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_bucket_remaining, 0)), 38)
             ) AS delta_ppj_continuous_vs_bucket,
 
             -- comparação ajustada
             (
-              (ls.pontos_acumulados + COALESCE(f.expected_points_adj_remaining, 0.0))
-              - (ls.pontos_acumulados + COALESCE(f.expected_points_bucket_adj_remaining, 0))
+              (COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_adj_remaining, 0.0))
+              - (COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_bucket_adj_remaining, 0))
             ) AS delta_points_adj_vs_bucket_adj,
 
             (
-              SAFE_DIVIDE((ls.pontos_acumulados + COALESCE(f.expected_points_adj_remaining, 0.0)), 38)
-              - SAFE_DIVIDE((ls.pontos_acumulados + COALESCE(f.expected_points_bucket_adj_remaining, 0)), 38)
+              SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_adj_remaining, 0.0)), 38)
+              - SAFE_DIVIDE((COALESCE(ls.pontos_acumulados, 0) + COALESCE(f.expected_points_bucket_adj_remaining, 0)), 38)
             ) AS delta_ppj_adj_vs_bucket_adj
-        FROM last_state ls
+        FROM teams t
+        LEFT JOIN last_state ls
+          ON ls.season = t.season
+         AND ls.team_id = t.team_id
         LEFT JOIN future f
-          ON f.season = ls.season
-         AND f.team_id = ls.team_id
+          ON f.season = t.season
+         AND f.team_id = t.team_id
     )
     SELECT
         b.*,

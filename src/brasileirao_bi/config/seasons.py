@@ -20,6 +20,41 @@ HISTORICAL_CSV_START = 2003
 HISTORICAL_CSV_END = 2019
 CLOSED_SEASONS = (2023, 2024, 2025, 2026)
 
+# Primeira temporada com partidas completas na base RAW.
+FIRST_MATCH_HISTORY_SEASON = 2023
+
+
+def get_model_history_seasons(
+    season: int | None = None,
+) -> tuple[int, ...]:
+    """
+    Retorna todas as temporadas anteriores à temporada
+    operacional, desde o início do histórico de partidas.
+
+    A temporada operacional nunca entra no próprio histórico.
+    """
+    target = CURRENT_SEASON if season is None else int(season)
+
+    if target <= FIRST_MATCH_HISTORY_SEASON:
+        raise ValueError(
+            f"Não existe histórico anterior suficiente para {target}. "
+            f"Primeira temporada disponível: "
+            f"{FIRST_MATCH_HISTORY_SEASON}."
+        )
+
+    return tuple(range(FIRST_MATCH_HISTORY_SEASON, target))
+
+
+def model_history_sql(
+    season: int | None = None,
+) -> str:
+    """
+    Retorna lista de temporadas para utilização em SQL.
+    Exemplo: 2023, 2024, 2025.
+    """
+    years = get_model_history_seasons(season)
+    return ", ".join(str(year) for year in years)
+
 
 def is_closed_season(season: int) -> bool:
     return season in CLOSED_SEASONS

@@ -8,18 +8,21 @@ from brasileirao_bi.etl.transforms.mart import (
     create_matches_enriched,
     create_fact_matches_running,
 )
-from brasileirao_bi.etl.transforms.opponent import create_agg_opponent_score_23_25
-from brasileirao_bi.etl.transforms.hist import (
-    create_agg_hist_local_23_25,
-    create_agg_hist_adv_local_23_25,
+from brasileirao_bi.etl.transforms.opponent import (
+    create_agg_opponent_score,
 )
-from brasileirao_bi.etl.transforms.form import create_agg_form_2026
+from brasileirao_bi.etl.transforms.hist import (
+    create_agg_hist_local,
+    create_agg_hist_adv_local,
+)
+from brasileirao_bi.etl.transforms.form import create_agg_form_current
 from brasileirao_bi.etl.transforms.future import create_dim_future_matches_enriched
 from brasileirao_bi.etl.transforms.projection import (
     create_fact_projection_matches,
     create_fact_projection_micro,
 )
 from brasileirao_bi.config.seasons import CURRENT_SEASON
+from brasileirao_bi.config.environment import require_hml
 
 
 def parse_int_list(csv: Optional[str]) -> List[int]:
@@ -50,11 +53,11 @@ StepFunc = Callable[..., None]
 STEP_FUNCS: Dict[str, StepFunc] = {
     "matches_enriched": lambda c, **kw: create_matches_enriched(c),
     "fact_matches_running": lambda c, **kw: create_fact_matches_running(c),
-    "agg_hist_local_23_25": lambda c, **kw: create_agg_hist_local_23_25(c),
-    "agg_hist_adv_local_23_25": lambda c, **kw: create_agg_hist_adv_local_23_25(c),
-    "agg_form_2026": lambda c, **kw: create_agg_form_2026(c),
+    "agg_hist_local": lambda c, **kw: create_agg_hist_local(c),
+    "agg_hist_adv_local": lambda c, **kw: create_agg_hist_adv_local(c),
+    "agg_form_current": lambda c, **kw: create_agg_form_current(c),
     # Score de dificuldade por adversário (23-25) com shrinkage
-    "agg_opponent_score_23_25": lambda c, **kw: create_agg_opponent_score_23_25(
+    "agg_opponent_score": lambda c, **kw: create_agg_opponent_score(
         c,
         k_prior=kw.get("k_prior", 3),
     ),
@@ -187,10 +190,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         ordered = [
             "matches_enriched",
             "fact_matches_running",
-            "agg_hist_local_23_25",
-            "agg_hist_adv_local_23_25",
-            "agg_form_2026",
-            "agg_opponent_score_23_25",
+            "agg_hist_local",
+            "agg_hist_adv_local",
+            "agg_form_current",
+            "agg_opponent_score",
             "dim_future_matches_enriched",
             "fact_projection_matches",
             "fact_projection_micro",
@@ -203,6 +206,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f"Unknown steps: {unknown}. Valid: {list(STEP_FUNCS.keys())}"
             )
         ordered = requested
+        
+    require_hml()
 
     client = get_bq_client()
     for step in ordered:

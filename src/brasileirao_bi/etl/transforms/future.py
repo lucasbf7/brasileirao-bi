@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from brasileirao_bi.bq.client import table_id
 from brasileirao_bi.etl.transforms.mart import run_query
-from brasileirao_bi.config.seasons import CURRENT_SEASON
+from brasileirao_bi.config.seasons import (
+    CURRENT_SEASON,
+    operational_table_name,
+)
 
 
 def create_dim_future_matches_enriched(
@@ -27,7 +30,7 @@ def create_dim_future_matches_enriched(
             jogos,
             ppj_hist_adv_local,
             saldo_gols_hist_adv_local
-        FROM `{table_id("agg_hist_adv_local_23_25")}`
+        FROM `{table_id("agg_hist_adv_local")}`
         QUALIFY ROW_NUMBER() OVER (
             PARTITION BY team_id, opponent_team_id, is_home
             ORDER BY jogos DESC
@@ -38,22 +41,23 @@ def create_dim_future_matches_enriched(
         SELECT
             team_id, is_home,
             ppj_hist_fallback_local
-        FROM `{table_id("agg_hist_local_23_25")}`
+        FROM `{table_id("agg_hist_local")}`
         QUALIFY ROW_NUMBER() OVER (
             PARTITION BY team_id, is_home
             ORDER BY ppj_hist_fallback_local DESC
         ) = 1
     ),
 
-    form_2026 AS (
+    form_current AS (
         SELECT
-            team_id, is_home,
+            team_id,
+            is_home,
             ppj_last5_local,
             ppj_last5_overall,
             ppj_acumulado_overall,
             pontos_acumulados,
             jogos_disputados
-        FROM `{table_id("agg_form_2026")}`
+        FROM `{table_id(operational_table_name("agg_form"))}`
         QUALIFY ROW_NUMBER() OVER (
             PARTITION BY team_id, is_home
             ORDER BY jogos_disputados DESC, pontos_acumulados DESC
@@ -66,7 +70,7 @@ def create_dim_future_matches_enriched(
             ppj_shrink,
             score_dificuldade,
             categoria
-        FROM `{table_id("agg_opponent_score_23_25")}`
+        FROM `{table_id("agg_opponent_score")}`
         QUALIFY ROW_NUMBER() OVER (
             PARTITION BY team_id, opponent_team_id, is_home
             ORDER BY score_dificuldade DESC
@@ -97,20 +101,20 @@ def create_dim_future_matches_enriched(
             f.opp_team_short_name,
             f.opp_team_abbr,
 
-            al.jogos AS hist_jogos_adv_local_23_25,
-            al.ppj_hist_adv_local AS ppj_hist_adv_local_23_25,
-            al.saldo_gols_hist_adv_local AS saldo_gols_hist_adv_local_23_25,
+            al.jogos AS hist_jogos_adv_local,
+            al.ppj_hist_adv_local,
+            al.saldo_gols_hist_adv_local,
 
-            fl.ppj_hist_fallback_local AS ppj_hist_fallback_local_23_25,
+            fl.ppj_hist_fallback_local,
 
             COALESCE(
-                f26.ppj_last5_local,
-                f26.ppj_last5_overall,
-                f26.ppj_acumulado_overall
+                fc.ppj_last5_local,
+                fc.ppj_last5_overall,
+                fc.ppj_acumulado_overall
             ) AS ppj_forma_atual,
-
-            f26.jogos_disputados AS jogos_disputados_atual,
-            f26.pontos_acumulados AS pontos_acumulados_atual,
+            
+            fc.jogos_disputados AS jogos_disputados_atual,
+            fc.pontos_acumulados AS pontos_acumulados_atual,
 
             os.ppj_shrink AS ppj_vs_opp_shrink,
             os.score_dificuldade AS score_dificuldade_matchup,
@@ -123,9 +127,9 @@ def create_dim_future_matches_enriched(
         LEFT JOIN fallback_local fl
             ON fl.team_id = f.team_id
             AND fl.is_home = f.is_home
-        LEFT JOIN form_2026 f26
-            ON f26.team_id = f.team_id
-            AND f26.is_home = f.is_home
+        LEFT JOIN form_current fc
+            ON fc.team_id = f.team_id
+            AND fc.is_home = f.is_home
         LEFT JOIN opp_score os
             ON os.team_id = f.team_id
             AND os.opponent_team_id = f.opponent_team_id
@@ -136,7 +140,7 @@ def create_dim_future_matches_enriched(
         SELECT
             b.*,
 
-            COALESCE(b.ppj_hist_adv_local_23_25, b.ppj_hist_fallback_local_23_25) AS ppj_hist_base,
+            COALESCE(b.ppj_hist_adv_local, b.ppj_hist_fallback_local) AS ppj_hist_base,
 
             -- pesos dinâmicos (mantém comportamento)
             CASE
@@ -154,26 +158,26 @@ def create_dim_future_matches_enriched(
             -- peso do histórico adv_local baseado na amostra (0..1)
             LEAST(
                 1.0,
-                SAFE_DIVIDE(COALESCE(b.hist_jogos_adv_local_23_25, 0), CAST({min_hist_games} AS FLOAT64))
+                SAFE_DIVIDE(COALESCE(b.hist_jogos_adv_local, 0), CAST({min_hist_games} AS FLOAT64))
             ) AS w_adv_sample,
 
             -- histórico efetivo: se tenho adv_local, ele “puxa” o fallback conforme a amostra cresce
             (
                 LEAST(
                 1.0,
-                SAFE_DIVIDE(COALESCE(b.hist_jogos_adv_local_23_25, 0), CAST({min_hist_games} AS FLOAT64))
-                ) * COALESCE(b.ppj_hist_adv_local_23_25, b.ppj_hist_fallback_local_23_25)
+                SAFE_DIVIDE(COALESCE(b.hist_jogos_adv_local, 0), CAST({min_hist_games} AS FLOAT64))
+                ) * COALESCE(b.ppj_hist_adv_local, b.ppj_hist_fallback_local)
                 +
                 (1.0 - LEAST(
                 1.0,
-                SAFE_DIVIDE(COALESCE(b.hist_jogos_adv_local_23_25, 0), CAST({min_hist_games} AS FLOAT64))
-                )) * COALESCE(b.ppj_hist_fallback_local_23_25, b.ppj_hist_adv_local_23_25)
+                SAFE_DIVIDE(COALESCE(b.hist_jogos_adv_local, 0), CAST({min_hist_games} AS FLOAT64))
+                )) * COALESCE(b.ppj_hist_fallback_local, b.ppj_hist_adv_local)
             ) AS ppj_hist_effective,
 
             -- PPJ final com 4 cenários
             CASE
                 -- A) tem adv_local (mesmo que fraco): usa hist_effective + forma
-                WHEN b.ppj_hist_adv_local_23_25 IS NOT NULL THEN
+                WHEN b.ppj_hist_adv_local IS NOT NULL THEN
                 ( (CASE
                         WHEN COALESCE(b.jogos_disputados_atual, 0) >= 10 THEN 0.40
                         WHEN COALESCE(b.jogos_disputados_atual, 0) >= 5  THEN 0.25
@@ -182,13 +186,13 @@ def create_dim_future_matches_enriched(
                     (
                         LEAST(
                         1.0,
-                        SAFE_DIVIDE(COALESCE(b.hist_jogos_adv_local_23_25, 0), CAST({min_hist_games} AS FLOAT64))
-                        ) * COALESCE(b.ppj_hist_adv_local_23_25, b.ppj_hist_fallback_local_23_25)
+                        SAFE_DIVIDE(COALESCE(b.hist_jogos_adv_local, 0), CAST({min_hist_games} AS FLOAT64))
+                        ) * COALESCE(b.ppj_hist_adv_local, b.ppj_hist_fallback_local)
                         +
                         (1.0 - LEAST(
                         1.0,
-                        SAFE_DIVIDE(COALESCE(b.hist_jogos_adv_local_23_25, 0), CAST({min_hist_games} AS FLOAT64))
-                        )) * COALESCE(b.ppj_hist_fallback_local_23_25, b.ppj_hist_adv_local_23_25)
+                        SAFE_DIVIDE(COALESCE(b.hist_jogos_adv_local, 0), CAST({min_hist_games} AS FLOAT64))
+                        )) * COALESCE(b.ppj_hist_fallback_local, b.ppj_hist_adv_local)
                     )
                     )
                 )
@@ -197,14 +201,14 @@ def create_dim_future_matches_enriched(
                         WHEN COALESCE(b.jogos_disputados_atual, 0) >= 10 THEN 0.60
                         WHEN COALESCE(b.jogos_disputados_atual, 0) >= 5  THEN 0.75
                         ELSE 0.90
-                    END) * COALESCE(b.ppj_forma_atual, b.ppj_hist_adv_local_23_25, b.ppj_hist_fallback_local_23_25)
+                    END) * COALESCE(b.ppj_forma_atual, b.ppj_hist_adv_local, b.ppj_hist_fallback_local)
                 )
 
                 -- B) sem adv_local, mas tem fallback: fallback fraco + forma forte
-                WHEN b.ppj_hist_fallback_local_23_25 IS NOT NULL THEN
-                ({w_hist_fallback} * b.ppj_hist_fallback_local_23_25)
+                WHEN b.ppj_hist_fallback_local IS NOT NULL THEN
+                ({w_hist_fallback} * b.ppj_hist_fallback_local)
                 +
-                ({w_form_fallback} * COALESCE(b.ppj_forma_atual, b.ppj_hist_fallback_local_23_25))
+                ({w_form_fallback} * COALESCE(b.ppj_forma_atual, b.ppj_hist_fallback_local))
 
                 -- C) só forma
                 WHEN b.ppj_forma_atual IS NOT NULL THEN
@@ -215,8 +219,8 @@ def create_dim_future_matches_enriched(
             END AS ppj_final_previsao,
 
             CASE
-                WHEN b.ppj_hist_adv_local_23_25 IS NOT NULL THEN 'HIST_ADV_LOCAL_(SHRUNK)+FORM_DYN'
-                WHEN b.ppj_hist_fallback_local_23_25 IS NOT NULL THEN 'HIST_FALLBACK_WEAK+FORM'
+                WHEN b.ppj_hist_adv_local IS NOT NULL THEN 'HIST_ADV_LOCAL_(SHRUNK)+FORM_DYN'
+                WHEN b.ppj_hist_fallback_local IS NOT NULL THEN 'HIST_FALLBACK_WEAK+FORM'
                 WHEN b.ppj_forma_atual IS NOT NULL THEN 'FORM_ONLY_NO_HIST'
                 ELSE 'BASELINE_NO_DATA'
             END AS origem_ppj
