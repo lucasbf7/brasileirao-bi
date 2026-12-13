@@ -40,4 +40,8 @@ def operational_table_name(
     season: int | None = None,
 ) -> str:
     year = CURRENT_SEASON if season is None else season
+
+    if not 2003 <= year <= 2100:
+        raise ValueError(f"Temporada inválida: {year}")
+
     return f"{base_name}_{year}"

@@ -3,7 +3,12 @@ from __future__ import annotations
 from google.cloud import bigquery
 from brasileirao_bi.bq.client import table_id
 from brasileirao_bi.etl.transforms.mart import run_query
-from brasileirao_bi.config.seasons import CURRENT_SEASON
+from brasileirao_bi.config.seasons import (
+    CURRENT_SEASON,
+    operational_table_name,
+)
+
+import os
 
 
 def create_cur_team_overrides(client: bigquery.Client) -> None:
@@ -33,9 +38,9 @@ def create_cur_team_overrides(client: bigquery.Client) -> None:
     run_query(client, query, "cur_team_overrides")
 
 
-def create_cur_matches_2026(client):
+def create_cur_matches_current(client):
     query = f"""
-    CREATE OR REPLACE TABLE `{table_id("cur_matches_2026")}` AS
+    CREATE OR REPLACE TABLE `{table_id(operational_table_name("cur_matches"))}` AS
     SELECT
         match_id,
         season,
@@ -50,7 +55,7 @@ def create_cur_matches_2026(client):
     FROM `{table_id("raw_matches")}`
     WHERE season = {CURRENT_SEASON}
     """
-    run_query(client, query, "cur_matches_2026")
+    run_query(client, query, "cur_matches")
 
 
 def create_cur_matches_hist(client):
@@ -73,12 +78,12 @@ def create_cur_matches_hist(client):
     run_query(client, query, "cur_matches_hist_23_25")
 
 
-def create_cur_team_results_2026(client):
+def create_cur_team_results_current(client):
     query = f"""
-    CREATE OR REPLACE TABLE `{table_id("cur_team_match_results_2026")}` AS
+    CREATE OR REPLACE TABLE `{table_id(operational_table_name("cur_team_match_results"))}` AS
     WITH base AS (
         SELECT *
-        FROM `{table_id("cur_matches_2026")}`
+        FROM `{table_id(operational_table_name("cur_matches"))}`
         -- sem filtro (ALL)
     )
 
@@ -146,7 +151,7 @@ def create_cur_team_results_2026(client):
         END AS result
     FROM base
     """
-    run_query(client, query, "cur_team_match_results_2026")
+    run_query(client, query, "cur_team_match_results")
 
 
 def create_cur_team_results_hist(client):
@@ -251,9 +256,9 @@ def create_dim_teams_latest(client: bigquery.Client) -> None:
     run_query(client, query, "dim_teams_latest")
 
 
-def create_agg_team_season_2026(client: bigquery.Client) -> None:
+def create_agg_team_season_current(client: bigquery.Client) -> None:
     query = f"""
-    CREATE OR REPLACE TABLE `{table_id("agg_team_season_2026")}` AS
+    CREATE OR REPLACE TABLE `{table_id(operational_table_name("agg_team_season"))}` AS
     WITH base AS (
         SELECT
             season,
@@ -263,7 +268,7 @@ def create_agg_team_season_2026(client: bigquery.Client) -> None:
             goals_for,
             goals_against,
             goal_diff
-        FROM `{table_id("cur_team_match_results_2026")}`
+        FROM `{table_id(operational_table_name("cur_team_match_results"))}`
     )
     SELECT
         b.season,
@@ -293,7 +298,7 @@ def create_agg_team_season_2026(client: bigquery.Client) -> None:
         ON t.team_id = b.team_id
     GROUP BY 1,2,3,4,5;
     """
-    run_query(client, query, "agg_team_season_2026")
+    run_query(client, query, "agg_team_season")
 
 
 def create_agg_team_season_hist_23_25(client: bigquery.Client) -> None:
@@ -342,19 +347,23 @@ def create_agg_team_season_hist_23_25(client: bigquery.Client) -> None:
 
 
 def run_curated_layer(client):
-    print("\n=== Criando camada CURATED ===\n")
-
     if CURRENT_SEASON != 2026:
         raise RuntimeError(
-            "Camada curated ainda utiliza tabelas físicas "
-            "de 2026. Migração operacional necessária "
-            f"antes de processar {CURRENT_SEASON}."
+            f"Temporada {CURRENT_SEASON} ainda não homologada. "
+            "A migração multitemporada está em desenvolvimento."
         )
 
-    create_cur_matches_2026(client)
+    if os.getenv("BQ_DATASET") != "brasileirao_bi_hml":
+        raise RuntimeError(
+            "Refatoração bloqueada: execute somente " "no dataset brasileirao_bi_hml."
+        )
+
+    print(f"\n=== Criando camada CURATED | " f"Temporada {CURRENT_SEASON} ===\n")
+
+    create_cur_matches_current(client)
     create_cur_matches_hist(client)
 
-    create_cur_team_results_2026(client)
+    create_cur_team_results_current(client)
     create_cur_team_results_hist(client)
 
     # overrides precisam existir ANTES da dim canônica
@@ -362,7 +371,7 @@ def run_curated_layer(client):
     create_dim_teams_latest(client)
 
     # aggs de temporada
-    create_agg_team_season_2026(client)
+    create_agg_team_season_current(client)
     create_agg_team_season_hist_23_25(client)
 
     print("\n✅ Camada curated criada com sucesso\n")
