@@ -269,3 +269,11 @@ def create_dim_future_matches_enriched(
     FROM scored s;
     """
     run_query(client, query, target_table)
+    # INTEGRACAO_PRIOR_PROMOVIDOS_V1
+    from brasileirao_bi.etl.transforms.promoted_prior_integration import apply_dynamic_promoted_prior
+    apply_dynamic_promoted_prior(
+        client,
+        source_running=source_matches,
+        target_table=target_table,
+        season=CURRENT_SEASON,
+    )
