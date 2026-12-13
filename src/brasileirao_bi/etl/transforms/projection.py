@@ -91,7 +91,7 @@ def create_fact_projection_matches(
             LEAST(
                 3.0,
                 ppj_final_previsao * (
-                    1 + ((0.5 - COALESCE(score_facilidade_matchup, 0.5)) * {alpha_difficulty})
+                    1 + ((COALESCE(score_facilidade_matchup, 0.5) - 0.5) * {alpha_difficulty})
                 )
             )
         ) AS expected_points_adj,
@@ -111,7 +111,7 @@ def create_fact_projection_matches(
                     LEAST(
                         3.0,
                         ppj_final_previsao * (
-                            1 + ((0.5 - COALESCE(score_facilidade_matchup, 0.5)) * {alpha_difficulty})
+                            1 + ((COALESCE(score_facilidade_matchup, 0.5) - 0.5) * {alpha_difficulty})
                         )
                     )
                 )
@@ -122,7 +122,7 @@ def create_fact_projection_matches(
                     LEAST(
                         3.0,
                         ppj_final_previsao * (
-                            1 + ((0.5 - COALESCE(score_facilidade_matchup, 0.5)) * {alpha_difficulty})
+                            1 + ((COALESCE(score_facilidade_matchup, 0.5) - 0.5) * {alpha_difficulty})
                         )
                     )
                 )
