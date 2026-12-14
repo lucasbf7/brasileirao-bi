@@ -5,9 +5,11 @@ import pandas as pd
 from google.cloud import bigquery
 
 from brasileirao_bi.bq.client import table_id
+from brasileirao_bi.config.seasons import CURRENT_SEASON
+from brasileirao_bi.config.environment import require_hml
 
 
-SEASON = 2026
+SEASON = CURRENT_SEASON
 DEFAULT_N_SIMS = 10000
 DEFAULT_SEED = 42
 
@@ -156,7 +158,10 @@ def _prepare_matches(remaining_matches: pd.DataFrame, team_idx: dict[int, int]):
         away_team_id = int(match.away_team_id)
 
         if home_team_id not in team_idx or away_team_id not in team_idx:
-            continue
+            raise ValueError(
+                f"Partida com clube nao identificado: "
+                f"home={home_team_id}, away={away_team_id}"
+            )
 
         home_indices.append(team_idx[home_team_id])
         away_indices.append(team_idx[away_team_id])
@@ -206,7 +211,31 @@ def run_simulations(
     remaining_matches: pd.DataFrame,
     n_sims: int = DEFAULT_N_SIMS,
     seed: int = DEFAULT_SEED,
+    season: int | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
+    if n_sims < 1:
+        raise ValueError("n_sims deve ser >= 1")
+    if current_table.empty or current_table["team_id"].nunique() != 20 or len(current_table) != 20:
+        raise ValueError("Monte Carlo exige exatamente 20 clubes distintos")
+    if current_table["season"].nunique() != 1:
+        raise ValueError("Tabela atual mistura temporadas")
+    observed_season = int(current_table["season"].iloc[0])
+    if season is None:
+        season = observed_season
+    if int(season) != observed_season:
+        raise ValueError("Temporada solicitada difere da tabela atual")
+    for col in ("team_id", "points", "wins", "goal_diff", "goals_for"):
+        if current_table[col].isna().any():
+            raise ValueError(f"Coluna obrigatoria com NULL: {col}")
+    if remaining_matches["match_id"].duplicated().any():
+        raise ValueError("Partidas futuras duplicadas")
+    if not remaining_matches.empty and (
+        remaining_matches["season"].isna().any()
+        or not remaining_matches["season"].eq(season).all()
+    ):
+        raise ValueError("Jogos futuros com temporada incorreta")
+    if len(remaining_matches) > 380:
+        raise ValueError("Mais de 380 partidas futuras")
     rng = np.random.default_rng(seed)
 
     team_data = _prepare_team_arrays(current_table)
@@ -288,7 +317,7 @@ def run_simulations(
             "prob_g6": count_g6 / n_sims,
             "prob_sulamericana": count_sulamericana / n_sims,
             "prob_rebaixamento": count_rebaixamento / n_sims,
-            "season": SEASON,
+            "season": season,
             "n_sims": n_sims,
         }
     )
@@ -309,7 +338,7 @@ def run_simulations(
                     "final_position": pos,
                     "sim_count": sim_count,
                     "sim_pct": sim_count / n_sims,
-                    "season": SEASON,
+                    "season": season,
                 }
             )
 
@@ -359,6 +388,18 @@ def run_monte_carlo(
     n_sims: int = DEFAULT_N_SIMS,
     seed: int = DEFAULT_SEED,
 ) -> None:
+    require_hml()
+    if int(season) != CURRENT_SEASON:
+        raise RuntimeError(
+            f"Monte Carlo: season={season} difere da CURRENT_SEASON={CURRENT_SEASON}"
+        )
+    if n_sims < 1:
+        raise ValueError("n_sims deve ser >= 1")
+
+    # Bloquear temporadas cujo calendario nao foi validado.
+    from brasileirao_bi.etl.curated import validate_curated_inputs
+    validate_curated_inputs(client)
+
     print("\n=== Rodando Monte Carlo ===\n")
 
     print("Buscando tabela atual...")
@@ -373,6 +414,7 @@ def run_monte_carlo(
         remaining_matches=remaining_matches,
         n_sims=n_sims,
         seed=seed,
+        season=season,
     )
 
     summary["season"] = season
