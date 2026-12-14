@@ -9,6 +9,7 @@ from brasileirao_bi.etl.curated import run_curated_layer
 from brasileirao_bi.etl.transform import main as transform_main
 from brasileirao_bi.etl.monte_carlo import run_monte_carlo
 from brasileirao_bi.etl.views import run_views_layer
+from brasileirao_bi.config.environment import require_hml
 from brasileirao_bi.config.seasons import (
     CURRENT_SEASON,
     CLOSED_SEASONS,
@@ -35,14 +36,17 @@ def main(argv: list[str] | None = None) -> int:
         or args.views
     )
 
-    # Bloqueia uma migração parcial para outra temporada.
+    # Em 2027, somente extract/load/curated são habilitados.
+    # CURATED faz precheck de calendário + identidade ANTES de escrever.
+    # --all, TRANSFORM completo, Monte Carlo e views continuam bloqueados.
     if CURRENT_SEASON != 2026 and (
-        do_all or args.curated or args.transform or args.monte_carlo or args.views
+        do_all or args.transform or args.monte_carlo or args.views
     ):
         raise RuntimeError(
-            f"Temporada {CURRENT_SEASON} ainda não ativada "
-            "nas transformações, Monte Carlo e views. "
-            "Execute a migração operacional antes."
+            f"Temporada {CURRENT_SEASON}: --all, --transform, "
+            "--monte_carlo e --views continuam bloqueados. "
+            "Somente --extract, --load e --curated estão liberados "
+            "sob validação HML."
         )
 
     # Não reconstruir todo o pipeline automaticamente
@@ -53,6 +57,9 @@ def main(argv: list[str] | None = None) -> int:
             "Pipeline automático suspenso."
         )
         return 0
+
+    # Protege todas as escritas desta branch antes da ingestão/curated.
+    require_hml()
 
     if do_all or args.extract:
         extract_raw()

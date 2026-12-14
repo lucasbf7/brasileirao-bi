@@ -63,7 +63,8 @@ STEP_FUNCS: Dict[str, StepFunc] = {
         k_prior=kw.get("k_prior", 3),
     ),
     "agg_promoted_prior": lambda c, **kw: create_agg_promoted_prior(
-        c, season=CURRENT_SEASON,
+        c,
+        season=CURRENT_SEASON,
     ),
     "dim_future_matches_enriched": lambda c, **kw: create_dim_future_matches_enriched(
         c,
@@ -92,13 +93,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         default="",
         help=f"Comma-separated list of steps. Options: {', '.join(STEP_FUNCS.keys())}",
     )
-
-    if CURRENT_SEASON != 2026:
-        raise RuntimeError(
-            f"Transformações ainda não migradas para {CURRENT_SEASON}. "
-            "Execute a migração das tabelas e dependências "
-            "antes de processar a nova temporada."
-        )
 
     # Params
     parser.add_argument(
@@ -211,7 +205,13 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f"Unknown steps: {unknown}. Valid: {list(STEP_FUNCS.keys())}"
             )
         ordered = requested
-        
+    # Em temporadas diferentes de 2026, somente o prior está liberado.
+    # As demais transformações permanecem bloqueadas até a migração.
+    if CURRENT_SEASON != 2026 and ordered != ["agg_promoted_prior"]:
+        raise RuntimeError(
+            f"Temporada {CURRENT_SEASON}: pipeline operacional bloqueado. "
+            "Somente --steps agg_promoted_prior está liberado."
+        )
     require_hml()
 
     client = get_bq_client()
