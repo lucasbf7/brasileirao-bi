@@ -7,8 +7,7 @@ from brasileirao_bi.etl.extract import extract_raw
 from brasileirao_bi.etl.load_bq import load_raw_tables
 from brasileirao_bi.etl.curated import run_curated_layer
 from brasileirao_bi.etl.transform import main as transform_main
-from brasileirao_bi.etl.monte_carlo import run_monte_carlo
-from brasileirao_bi.etl.views import run_views_layer
+from brasileirao_bi.etl.views import run_seasonal_analytics
 from brasileirao_bi.config.environment import require_hml
 from brasileirao_bi.config.seasons import (
     CURRENT_SEASON,
@@ -22,8 +21,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--load", action="store_true")
     parser.add_argument("--curated", action="store_true")
     parser.add_argument("--transform", action="store_true")
-    parser.add_argument("--monte_carlo", action="store_true")
-    parser.add_argument("--views", action="store_true")
+    parser.add_argument(
+        "--monte_carlo", action="store_true",
+        help="Executa views de entrada, Monte Carlo e views de saida (fluxo integrado).",
+    )
+    parser.add_argument(
+        "--views", action="store_true",
+        help="Executa o fluxo analitico integrado; nao recria apenas as views.",
+    )
     parser.add_argument("--all", action="store_true")
     args = parser.parse_args(argv)
 
@@ -58,6 +63,14 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
+    # Evita reconstruir a temporada encerrada por flags explicitas.
+    # Backtests de 2026 usam scripts de QA isolados, sem alterar o pipeline.
+    if CURRENT_SEASON in CLOSED_SEASONS:
+        raise RuntimeError(
+            f"Temporada {CURRENT_SEASON} encerrada: pipeline operacional "
+            "bloqueado para comandos explicitos. Use scripts de QA isolados."
+        )
+
     # Protege todas as escritas desta branch antes da ingestão/curated.
     require_hml()
 
@@ -74,13 +87,15 @@ def main(argv: list[str] | None = None) -> int:
     if do_all or args.transform:
         transform_main(["--all"])
 
-    if do_all or args.monte_carlo:
+    # Execucao analitica unica: views de entrada -> Monte Carlo -> views de saida.
+    # --monte_carlo e --views sao aliases do fluxo completo para impedir
+    # dependencias ausentes, views antigas ou resultados de MC defasados.
+    # Em 2027, o guard acima segue bloqueando a execucao operacional.
+    if do_all or args.monte_carlo or args.views:
         client = get_bq_client()
-        run_monte_carlo(client)
-
-    if do_all or args.views:
-        client = get_bq_client()
-        run_views_layer(client)
+        run_seasonal_analytics(
+            client, season=CURRENT_SEASON, execute=True
+        )
 
     return 0
 
