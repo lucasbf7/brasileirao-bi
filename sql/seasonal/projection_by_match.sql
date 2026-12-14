@@ -29,7 +29,7 @@ WITH base AS (
 
     f.ppj_final_previsao,
     f.origem_ppj
-  FROM `{project_id}.{dataset}.fact_projection_matches` f
+  FROM `{project_id}.{dataset}.{fact_projection_matches}` f
   LEFT JOIN `{project_id}.{dataset}.vw_dim_teams_{season}` t
     ON t.team_id = f.team_id
   LEFT JOIN `{project_id}.{dataset}.vw_dim_teams_{season}` o

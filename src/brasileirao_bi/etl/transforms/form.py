@@ -5,13 +5,14 @@ from brasileirao_bi.config.environment import require_hml
 from brasileirao_bi.config.seasons import (
     CURRENT_SEASON,
     operational_table_name,
+    model_table_name,
 )
 from brasileirao_bi.etl.transforms.mart import run_query
 
 
 def create_agg_form_current(
     client,
-    source_table: str = "fact_matches_running",
+    source_table: str | None = None,
     target_table: str | None = None,
     season: int | None = None,
 ) -> None:
@@ -23,7 +24,8 @@ def create_agg_form_current(
     """
     require_hml()
 
-    target = target_table or operational_table_name("agg_form")
+    source_table = source_table or model_table_name("fact_matches_running")
+    target = target_table or model_table_name("agg_form")
     target_season = CURRENT_SEASON if season is None else season
 
     # Um cenário QA nunca pode sobrescrever a tabela operacional.

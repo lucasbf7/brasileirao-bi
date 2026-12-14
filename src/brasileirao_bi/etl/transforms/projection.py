@@ -5,6 +5,7 @@ from brasileirao_bi.bq.client import table_id
 from brasileirao_bi.etl.transforms.mart import run_query
 from brasileirao_bi.config.seasons import (
     CURRENT_SEASON,
+    model_table_name,
 )
 from brasileirao_bi.config.environment import require_hml
 
@@ -25,8 +26,8 @@ def validate_qa_tables(*names: str) -> None:
 def create_fact_projection_matches(
     client,
     alpha_difficulty: float = 0.35,
-    source_table: str = "dim_future_matches_enriched",
-    target_table: str = "fact_projection_matches",
+    source_table: str | None = None,
+    target_table: str | None = None,
 ) -> None:
     """
     Projeção por partida futura (uma linha por time por jogo futuro),
@@ -36,6 +37,8 @@ def create_fact_projection_matches(
     então o output serve tanto pra tabela de próximos jogos quanto pra agregações.
     """
     require_hml()
+    source_table = source_table or model_table_name("dim_future_matches_enriched")
+    target_table = target_table or model_table_name("fact_projection_matches")
     validate_qa_tables(source_table, target_table)
 
     query = f"""
@@ -142,9 +145,9 @@ def create_fact_projection_matches(
 
 def create_fact_projection_micro(
     client,
-    source_running: str = "fact_matches_running",
-    source_projection: str = "fact_projection_matches",
-    target_table: str = "fact_projection_micro",
+    source_running: str | None = None,
+    source_projection: str | None = None,
+    target_table: str | None = None,
 ) -> None:
     """
     Projeção "micro" por (season, team_id):
@@ -153,6 +156,9 @@ def create_fact_projection_micro(
       - destino (classificação/objetivo) calculado em SQL
     """
     require_hml()
+    source_running = source_running or model_table_name("fact_matches_running")
+    source_projection = source_projection or model_table_name("fact_projection_matches")
+    target_table = target_table or model_table_name("fact_projection_micro")
     validate_qa_tables(source_running, source_projection, target_table)
 
     query = f"""

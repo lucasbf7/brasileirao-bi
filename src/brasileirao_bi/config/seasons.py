@@ -80,3 +80,23 @@ def operational_table_name(
         raise ValueError(f"Temporada inválida: {year}")
 
     return f"{base_name}_{year}"
+
+
+# As tabelas de 2026 foram publicadas sem sufixo, exceto agg_form_2026.
+# Para 2027 em diante, as facts e agregados do modelo ficam isolados por ano,
+# impedindo que views antigas consumam dados da nova temporada.
+MODEL_BASES = frozenset({
+    "matches_enriched", "fact_matches_running",
+    "agg_hist_local", "agg_hist_adv_local", "agg_form",
+    "agg_opponent_score", "dim_future_matches_enriched",
+    "fact_projection_matches", "fact_projection_micro",
+})
+
+
+def model_table_name(base_name: str, season: int | None = None) -> str:
+    if base_name not in MODEL_BASES:
+        raise ValueError(f"Tabela de modelo desconhecida: {base_name!r}")
+    year = CURRENT_SEASON if season is None else int(season)
+    if year == 2026 and base_name != "agg_form":
+        return base_name
+    return operational_table_name(base_name, year)

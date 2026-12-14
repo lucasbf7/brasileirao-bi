@@ -14,7 +14,7 @@ WITH base AS (
     destino,
 
     CURRENT_TIMESTAMP() AS updated_at
-  FROM `{project_id}.{dataset}.fact_projection_micro`
+  FROM `{project_id}.{dataset}.{fact_projection_micro}`
   WHERE season = {season}
 ),
 season_stats AS (

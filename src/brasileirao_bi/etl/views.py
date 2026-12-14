@@ -7,7 +7,7 @@ from google.cloud import bigquery
 from brasileirao_bi.etl.transforms.mart import run_query
 from brasileirao_bi.bq.client import table_id
 from brasileirao_bi.config.environment import require_hml
-from brasileirao_bi.config.seasons import CURRENT_SEASON
+from brasileirao_bi.config.seasons import CURRENT_SEASON, model_table_name
 
 SQL_DIR = Path(__file__).resolve().parents[3] / "sql"
 
@@ -88,7 +88,13 @@ def render_seasonal_views(season: int, phase: str) -> list[tuple[str, str]]:
     for filename, basename in files:
         name = f"{basename}_{year}"
         template = (SEASONAL_SQL_DIR / filename).read_text(encoding="utf-8")
-        sql = template.format(project_id=project, dataset=dataset, season=year)
+        sql = template.format(
+            project_id=project, dataset=dataset, season=year,
+            matches_enriched=model_table_name("matches_enriched", year),
+            fact_matches_running=model_table_name("fact_matches_running", year),
+            fact_projection_matches=model_table_name("fact_projection_matches", year),
+            fact_projection_micro=model_table_name("fact_projection_micro", year),
+        )
         expected_ddl = f"`{table_id(name)}`"
         if expected_ddl not in sql.split(" AS", 1)[0]:
             raise ValueError(f"CREATE VIEW nao corresponde ao destino: {name}")
@@ -124,8 +130,10 @@ def run_seasonal_views_layer(
     if phase == "pre":
         needed = [
             f"agg_team_season_{year}", f"agg_form_{year}",
-            "fact_matches_running", "fact_projection_matches",
-            "fact_projection_micro", "matches_enriched",
+            model_table_name("fact_matches_running", year),
+            model_table_name("fact_projection_matches", year),
+            model_table_name("fact_projection_micro", year),
+            model_table_name("matches_enriched", year),
         ]
     else:
         needed = [
@@ -139,9 +147,9 @@ def run_seasonal_views_layer(
     if phase == "pre":
         checks = (
             (f"agg_team_season_{year}", "team_id", 20),
-            ("fact_matches_running", "team_id", 20),
-            ("fact_projection_micro", "team_id", 20),
-            ("matches_enriched", "team_id", 20),
+            (model_table_name("fact_matches_running", year), "team_id", 20),
+            (model_table_name("fact_projection_micro", year), "team_id", 20),
+            (model_table_name("matches_enriched", year), "team_id", 20),
         )
         for name, col, minimum in checks:
             query = (
@@ -156,9 +164,9 @@ def run_seasonal_views_layer(
                 )
         # Conferir granularidade das facts usadas para as views.
         cardinalities = (
-            ("matches_enriched", 760),
-            ("fact_matches_running", 760),
-            ("fact_projection_micro", 20),
+            (model_table_name("matches_enriched", year), 760),
+            (model_table_name("fact_matches_running", year), 760),
+            (model_table_name("fact_projection_micro", year), 20),
             (f"agg_team_season_{year}", 20),
         )
         for name, expected in cardinalities:
@@ -175,7 +183,7 @@ def run_seasonal_views_layer(
         # Cada partida nao terminada gera duas projecoes.
         q = f"""
         SELECT
-          (SELECT COUNT(*) FROM `{table_id('fact_projection_matches')}`
+          (SELECT COUNT(*) FROM `{table_id(model_table_name('fact_projection_matches', year))}`
            WHERE season={year}) AS projected_rows,
           (SELECT 2*COUNTIF(status != 'FINISHED')
            FROM `{table_id('raw_matches')}`

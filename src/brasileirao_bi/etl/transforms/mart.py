@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from brasileirao_bi.bq.client import table_id
 from brasileirao_bi.config.environment import require_hml
+from brasileirao_bi.config.seasons import CURRENT_SEASON, FIRST_MATCH_HISTORY_SEASON, model_table_name
 
 import re
 
@@ -35,15 +36,18 @@ def run_query(client, query: str, label: str) -> None:
 def create_matches_enriched(
     client,
     source_table: str = "raw_matches",
-    target_table: str = "matches_enriched",
+    target_table: str | None = None,
 ) -> None:
 
     require_hml()
 
-    """
-    Base canonica por time (1 jogo => 2 linhas), multi-temporada e incluindo futuros.
-    Fonte: raw_matches + dim_teams_latest
-    """
+    """Base por time, incluindo histórico e jogos futuros do ano-alvo."""
+    target_table = target_table or model_table_name("matches_enriched")
+    # Uma temporada mais nova carregada no RAW não pode contaminar um modelo anterior.
+    season_filter = (
+        f"WHERE season BETWEEN {FIRST_MATCH_HISTORY_SEASON} AND {CURRENT_SEASON}"
+        if CURRENT_SEASON > 2026 else ""
+    )
     query = f"""
     CREATE OR REPLACE TABLE `{table_id(target_table)}` AS
     WITH m AS (
@@ -59,6 +63,7 @@ def create_matches_enriched(
         goals_home,
         goals_away
       FROM `{table_id(source_table)}`
+      {season_filter}
     ),
 
     base AS (
@@ -129,11 +134,14 @@ def create_matches_enriched(
 
 def create_fact_matches_running(
     client,
-    source_table: str = "matches_enriched",
-    target_table: str = "fact_matches_running",
+    source_table: str | None = None,
+    target_table: str | None = None,
 ) -> None:
 
     require_hml()
+
+    source_table = source_table or model_table_name("matches_enriched")
+    target_table = target_table or model_table_name("fact_matches_running")
 
     query = f"""
     CREATE OR REPLACE TABLE `{table_id(target_table)}` AS

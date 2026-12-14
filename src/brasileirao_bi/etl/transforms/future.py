@@ -6,6 +6,7 @@ from brasileirao_bi.etl.transforms.mart import run_query
 from brasileirao_bi.config.seasons import (
     CURRENT_SEASON,
     operational_table_name,
+    model_table_name,
 )
 from brasileirao_bi.config.environment import require_hml
 
@@ -15,12 +16,18 @@ def create_dim_future_matches_enriched(
     min_hist_games: int = 3,
     w_hist_fallback: float = 0.2,
     w_form_fallback: float = 0.8,
-    source_matches: str = "fact_matches_running",
+    source_matches: str | None = None,
     source_form: str | None = None,
-    target_table: str = "dim_future_matches_enriched",
+    target_table: str | None = None,
 ) -> None:
 
     require_hml()
+
+    source_matches = source_matches or model_table_name("fact_matches_running")
+    target_table = target_table or model_table_name("dim_future_matches_enriched")
+    hist_adv = model_table_name("agg_hist_adv_local")
+    hist_local = model_table_name("agg_hist_local")
+    opponent_score = model_table_name("agg_opponent_score")
 
     source_form = (
         source_form if source_form is not None else operational_table_name("agg_form")
@@ -53,7 +60,7 @@ def create_dim_future_matches_enriched(
             jogos,
             ppj_hist_adv_local,
             saldo_gols_hist_adv_local
-        FROM `{table_id("agg_hist_adv_local")}`
+        FROM `{table_id(hist_adv)}`
         QUALIFY ROW_NUMBER() OVER (
             PARTITION BY team_id, opponent_team_id, is_home
             ORDER BY jogos DESC
@@ -64,7 +71,7 @@ def create_dim_future_matches_enriched(
         SELECT
             team_id, is_home,
             ppj_hist_fallback_local
-        FROM `{table_id("agg_hist_local")}`
+        FROM `{table_id(hist_local)}`
         QUALIFY ROW_NUMBER() OVER (
             PARTITION BY team_id, is_home
             ORDER BY ppj_hist_fallback_local DESC
@@ -93,7 +100,7 @@ def create_dim_future_matches_enriched(
             ppj_shrink,
             score_dificuldade,
             categoria
-        FROM `{table_id("agg_opponent_score")}`
+        FROM `{table_id(opponent_score)}`
         QUALIFY ROW_NUMBER() OVER (
             PARTITION BY team_id, opponent_team_id, is_home
             ORDER BY score_dificuldade DESC

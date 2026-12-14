@@ -158,6 +158,47 @@ def apply_dynamic_promoted_prior(
       AND d.ppj_hist_adv_local IS NULL
       AND d.ppj_hist_fallback_local IS NULL;
 
+    -- O PPJ foi atualizado no UPDATE acima. Agora sincronizamos o campo
+    -- derivado, preservando exatamente os limiares existentes de future.py.
+    -- BigQuery avalia este UPDATE como um statement posterior ao primeiro.
+    UPDATE `{target}` d
+    SET resultado_esperado_matchup = CASE
+      WHEN d.ppj_final_previsao >= CASE
+        WHEN d.categoria_matchup = 'Freguês' THEN 1.8
+        WHEN d.categoria_matchup = 'Neutro' THEN 2.0
+        WHEN d.categoria_matchup = 'Carrasco' THEN 2.2
+        ELSE 2.0
+      END THEN 'Vitória'
+      WHEN d.ppj_final_previsao >= 1.2 THEN 'Empate'
+      ELSE 'Derrota'
+    END
+    FROM stg_promoted_prior s
+    WHERE d.season = {year}
+      AND d.team_id = s.team_id
+      AND d.ppj_hist_adv_local IS NULL
+      AND d.ppj_hist_fallback_local IS NULL;
+
+    -- Regression guard: nenhuma linha alcançada pelo prior pode conservar
+    -- um rótulo que contradiga o PPJ efetivamente salvo.
+    ASSERT NOT EXISTS (
+      SELECT 1
+      FROM `{target}` d
+      JOIN stg_promoted_prior s ON s.team_id = d.team_id
+      WHERE d.season = {year}
+        AND d.ppj_hist_adv_local IS NULL
+        AND d.ppj_hist_fallback_local IS NULL
+        AND d.resultado_esperado_matchup IS DISTINCT FROM CASE
+          WHEN d.ppj_final_previsao >= CASE
+            WHEN d.categoria_matchup = 'Freguês' THEN 1.8
+            WHEN d.categoria_matchup = 'Neutro' THEN 2.0
+            WHEN d.categoria_matchup = 'Carrasco' THEN 2.2
+            ELSE 2.0
+          END THEN 'Vitória'
+          WHEN d.ppj_final_previsao >= 1.2 THEN 'Empate'
+          ELSE 'Derrota'
+        END
+    ) AS 'Resultado esperado divergente do PPJ depois do prior';
+
     SELECT
       COUNT(*) AS rows_with_prior,
       COUNT(DISTINCT team_id) AS teams_with_prior,

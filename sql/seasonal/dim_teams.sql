@@ -13,5 +13,5 @@ SELECT DISTINCT
     '.png'
   ) AS badge_url
 
-FROM `{project_id}.{dataset}.fact_matches_running`
+FROM `{project_id}.{dataset}.{fact_matches_running}`
 WHERE season = {season};

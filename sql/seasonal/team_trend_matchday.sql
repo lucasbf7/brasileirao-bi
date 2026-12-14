@@ -13,7 +13,7 @@ WITH base AS (
     CAST(m.goals_against AS INT64) AS gols_contra_jogo,
     CAST(m.points AS INT64) AS pontos_jogo
 
-  FROM `{project_id}.{dataset}.matches_enriched` m
+  FROM `{project_id}.{dataset}.{matches_enriched}` m
   LEFT JOIN `{project_id}.{dataset}.vw_dim_teams_{season}` d
     ON d.team_id = m.team_id
   WHERE m.season = {season}

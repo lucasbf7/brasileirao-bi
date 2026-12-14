@@ -34,5 +34,5 @@ SELECT
   opp_team_name,
   opp_team_short_name,
   opp_team_abbr
-FROM `{project_id}.{dataset}.fact_matches_running`
+FROM `{project_id}.{dataset}.{fact_matches_running}`
 WHERE season = {season}

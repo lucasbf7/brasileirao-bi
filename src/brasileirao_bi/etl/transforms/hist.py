@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 from brasileirao_bi.bq.client import table_id
-from brasileirao_bi.config.seasons import model_history_sql
+from brasileirao_bi.config.seasons import model_history_sql, model_table_name
 from brasileirao_bi.etl.transforms.mart import run_query
 
 
 def create_agg_hist_local(client) -> None:
     history = model_history_sql()
+    running = model_table_name("fact_matches_running")
+    target = model_table_name("agg_hist_local")
 
     query = f"""
-    CREATE OR REPLACE TABLE `{table_id("agg_hist_local")}` AS
+    CREATE OR REPLACE TABLE `{table_id(target)}` AS
 
     SELECT
         team_id,
@@ -21,7 +23,7 @@ def create_agg_hist_local(client) -> None:
             COUNT(*)
         ) AS ppj_hist_fallback_local
 
-    FROM `{table_id("fact_matches_running")}`
+    FROM `{table_id(running)}`
 
     WHERE season IN ({history})
       AND is_played = 1
@@ -29,14 +31,16 @@ def create_agg_hist_local(client) -> None:
     GROUP BY team_id, is_home
     """
 
-    run_query(client, query, "agg_hist_local")
+    run_query(client, query, target)
 
 
 def create_agg_hist_adv_local(client) -> None:
     history = model_history_sql()
+    running = model_table_name("fact_matches_running")
+    target = model_table_name("agg_hist_adv_local")
 
     query = f"""
-    CREATE OR REPLACE TABLE `{table_id("agg_hist_adv_local")}` AS
+    CREATE OR REPLACE TABLE `{table_id(target)}` AS
 
     WITH base AS (
         SELECT
@@ -49,7 +53,7 @@ def create_agg_hist_adv_local(client) -> None:
             f.points,
             f.goal_diff
 
-        FROM `{table_id("fact_matches_running")}` f
+        FROM `{table_id(running)}` f
 
         WHERE f.season IN ({history})
           AND f.is_played = 1
@@ -88,4 +92,4 @@ def create_agg_hist_adv_local(client) -> None:
         b.is_home
     """
 
-    run_query(client, query, "agg_hist_adv_local")
+    run_query(client, query, target)

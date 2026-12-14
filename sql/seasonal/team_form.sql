@@ -8,7 +8,7 @@ WITH last_state AS (
     team_abbr,
     pontos_acumulados,
     jogos_disputados
-  FROM `{project_id}.{dataset}.fact_matches_running`
+  FROM `{project_id}.{dataset}.{fact_matches_running}`
   WHERE season = {season}
     AND is_played = 1
   QUALIFY ROW_NUMBER() OVER (

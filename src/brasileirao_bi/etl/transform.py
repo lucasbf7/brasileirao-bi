@@ -22,7 +22,7 @@ from brasileirao_bi.etl.transforms.projection import (
     create_fact_projection_matches,
     create_fact_projection_micro,
 )
-from brasileirao_bi.config.seasons import CURRENT_SEASON
+from brasileirao_bi.config.seasons import CURRENT_SEASON, model_table_name
 from brasileirao_bi.config.environment import require_hml
 
 
@@ -87,6 +87,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--all", action="store_true", help="Run all steps in the correct order."
     )
+    parser.add_argument("--plan", action="store_true", help="Show table targets without BigQuery or writes.")
     parser.add_argument(
         "--steps",
         type=str,
@@ -205,6 +206,18 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f"Unknown steps: {unknown}. Valid: {list(STEP_FUNCS.keys())}"
             )
         ordered = requested
+    if args.plan:
+        print(f"[PLAN] Temporada {CURRENT_SEASON}: sem acesso ao BigQuery")
+        for step in ordered:
+            target = (
+                f"agg_promoted_prior_{CURRENT_SEASON}"
+                if step == "agg_promoted_prior" else model_table_name(
+                    "agg_form" if step == "agg_form_current" else step
+                )
+            )
+            print(f"  {step} -> {target}")
+        return 0
+
     # Em temporadas diferentes de 2026, somente o prior está liberado.
     # As demais transformações permanecem bloqueadas até a migração.
     if CURRENT_SEASON != 2026 and ordered != ["agg_promoted_prior"]:

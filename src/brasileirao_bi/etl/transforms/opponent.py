@@ -3,7 +3,7 @@ from __future__ import annotations
 from google.cloud import bigquery
 
 from brasileirao_bi.bq.client import table_id
-from brasileirao_bi.config.seasons import model_history_sql
+from brasileirao_bi.config.seasons import model_history_sql, model_table_name
 from brasileirao_bi.etl.transforms.mart import run_query
 
 
@@ -19,9 +19,12 @@ def create_agg_opponent_score(
         raise ValueError("k_prior deve ser >= 0")
 
     history = model_history_sql()
+    running = model_table_name("fact_matches_running")
+    hist_local = model_table_name("agg_hist_local")
+    target = model_table_name("agg_opponent_score")
 
     query = f"""
-    CREATE OR REPLACE TABLE `{table_id("agg_opponent_score")}` AS
+    CREATE OR REPLACE TABLE `{table_id(target)}` AS
 
     WITH base AS (
         SELECT
@@ -39,7 +42,7 @@ def create_agg_opponent_score(
             SUM(COALESCE(points, 0)) AS pontos,
             SUM(COALESCE(goal_diff, 0)) AS saldo_gols
 
-        FROM `{table_id("fact_matches_running")}`
+        FROM `{table_id(running)}`
 
         WHERE season IN ({history})
           AND is_played = 1
@@ -53,7 +56,7 @@ def create_agg_opponent_score(
             is_home,
             ppj_hist_fallback_local AS prior_ppj
 
-        FROM `{table_id("agg_hist_local")}`
+        FROM `{table_id(hist_local)}`
     ),
 
     calc AS (
@@ -98,4 +101,4 @@ def create_agg_opponent_score(
     FROM calc
     """
 
-    run_query(client, query, "agg_opponent_score")
+    run_query(client, query, target)

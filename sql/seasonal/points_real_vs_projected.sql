@@ -12,7 +12,7 @@ teams AS (
     ANY_VALUE(team_name) AS team_name,
     ANY_VALUE(team_short_name) AS team_short_name,
     ANY_VALUE(team_abbr) AS team_abbr
-  FROM `{project_id}.{dataset}.fact_matches_running`
+  FROM `{project_id}.{dataset}.{fact_matches_running}`
   WHERE season = {season}
   GROUP BY season, team_id
 ),
@@ -26,7 +26,7 @@ last_state AS (
     team_abbr,
     matchday AS matchday_atual,
     pontos_acumulados AS points_so_far
-  FROM `{project_id}.{dataset}.fact_matches_running`
+  FROM `{project_id}.{dataset}.{fact_matches_running}`
   WHERE season = {season}
     AND is_played = 1
   QUALIFY ROW_NUMBER() OVER (
@@ -41,7 +41,7 @@ real_by_matchday AS (
     team_id,
     matchday,
     MAX(pontos_acumulados) AS points_real_cum
-  FROM `{project_id}.{dataset}.fact_matches_running`
+  FROM `{project_id}.{dataset}.{fact_matches_running}`
   WHERE season = {season}
     AND is_played = 1
   GROUP BY season, team_id, matchday
@@ -53,7 +53,7 @@ expected_by_matchday AS (
     team_id,
     matchday,
     SUM(expected_points) AS expected_points_matchday
-  FROM `{project_id}.{dataset}.fact_projection_matches`
+  FROM `{project_id}.{dataset}.{fact_projection_matches}`
   WHERE season = {season}
     AND status NOT IN ("FINISHED")
     AND NOT (
