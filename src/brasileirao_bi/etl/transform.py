@@ -16,6 +16,7 @@ from brasileirao_bi.etl.transforms.hist import (
     create_agg_hist_adv_local,
 )
 from brasileirao_bi.etl.transforms.form import create_agg_form_current
+from brasileirao_bi.etl.transforms.promoted_prior import create_agg_promoted_prior
 from brasileirao_bi.etl.transforms.future import create_dim_future_matches_enriched
 from brasileirao_bi.etl.transforms.projection import (
     create_fact_projection_matches,
@@ -60,6 +61,9 @@ STEP_FUNCS: Dict[str, StepFunc] = {
     "agg_opponent_score": lambda c, **kw: create_agg_opponent_score(
         c,
         k_prior=kw.get("k_prior", 3),
+    ),
+    "agg_promoted_prior": lambda c, **kw: create_agg_promoted_prior(
+        c, season=CURRENT_SEASON,
     ),
     "dim_future_matches_enriched": lambda c, **kw: create_dim_future_matches_enriched(
         c,
@@ -194,6 +198,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             "agg_hist_adv_local",
             "agg_form_current",
             "agg_opponent_score",
+            "agg_promoted_prior",
             "dim_future_matches_enriched",
             "fact_projection_matches",
             "fact_projection_micro",
