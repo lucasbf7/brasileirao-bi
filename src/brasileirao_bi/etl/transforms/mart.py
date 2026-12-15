@@ -46,7 +46,6 @@ def create_matches_enriched(
     # Uma temporada mais nova carregada no RAW não pode contaminar um modelo anterior.
     season_filter = (
         f"WHERE season BETWEEN {FIRST_MATCH_HISTORY_SEASON} AND {CURRENT_SEASON}"
-        if CURRENT_SEASON > 2026 else ""
     )
     query = f"""
     CREATE OR REPLACE TABLE `{table_id(target_table)}` AS
