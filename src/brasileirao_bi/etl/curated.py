@@ -3,7 +3,7 @@ from __future__ import annotations
 from google.cloud import bigquery
 from brasileirao_bi.bq.client import table_id
 from brasileirao_bi.etl.transforms.mart import run_query
-from brasileirao_bi.config.environment import require_hml
+from brasileirao_bi.config.environment import require_hml, require_open_season_write
 from brasileirao_bi.config.seasons import (
     CURRENT_SEASON,
     operational_table_name,
@@ -468,6 +468,7 @@ def validate_curated_inputs(client: bigquery.Client) -> dict:
 
 
 def run_curated_layer(client):
+    require_open_season_write(CURRENT_SEASON, "CURATED")
     # O precheck confirma HML e não permite uma temporada incompleta.
     # PRECISA acontecer antes de qualquer CREATE OR REPLACE.
     validate_curated_inputs(client)

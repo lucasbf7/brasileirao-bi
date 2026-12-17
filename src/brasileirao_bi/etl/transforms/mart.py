@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from brasileirao_bi.bq.client import table_id
-from brasileirao_bi.config.environment import require_hml
+from brasileirao_bi.config.environment import require_hml, require_open_season_write
 from brasileirao_bi.config.seasons import CURRENT_SEASON, FIRST_MATCH_HISTORY_SEASON, model_table_name
 
 import re
@@ -9,6 +9,11 @@ import re
 
 def run_query(client, query: str, label: str) -> None:
     require_hml()
+    if not label.startswith("qa_") and re.search(
+        r"^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:TABLE|VIEW)\b",
+        query, flags=re.IGNORECASE,
+    ):
+        require_open_season_write(CURRENT_SEASON, f"SQL {label}")
 
     match = re.search(
         r"CREATE\s+OR\s+REPLACE\s+TABLE\s+`([^`]+)`",

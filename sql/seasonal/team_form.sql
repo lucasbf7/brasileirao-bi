@@ -15,6 +15,13 @@ WITH last_state AS (
     PARTITION BY season, team_id
     ORDER BY matchday DESC, match_date DESC, match_id DESC
   ) = 1
+),
+form_overall AS (
+  -- A agg_form tem duas linhas por clube: casa/fora.
+  -- O indicador overall deve ser unico por clube.
+  SELECT team_id, MAX(ppj_last5_overall) AS ppj_last5_overall
+  FROM `{project_id}.{dataset}.agg_form_{season}`
+  GROUP BY team_id
 )
 SELECT
   {season} AS season,
@@ -29,5 +36,5 @@ SELECT
   ls.jogos_disputados,
   SAFE_DIVIDE(ls.pontos_acumulados, NULLIF(ls.jogos_disputados, 0)) AS ppj_geral
 FROM last_state ls
-LEFT JOIN `{project_id}.{dataset}.agg_form_{season}` f
+LEFT JOIN form_overall f
   ON f.team_id = ls.team_id

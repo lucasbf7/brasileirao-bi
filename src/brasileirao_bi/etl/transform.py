@@ -23,7 +23,7 @@ from brasileirao_bi.etl.transforms.projection import (
     create_fact_projection_micro,
 )
 from brasileirao_bi.config.seasons import CURRENT_SEASON, model_table_name
-from brasileirao_bi.config.environment import require_hml
+from brasileirao_bi.config.environment import require_hml, require_open_season_write
 
 
 def parse_int_list(csv: Optional[str]) -> List[int]:
@@ -226,6 +226,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             "Somente --steps agg_promoted_prior está liberado."
         )
     require_hml()
+    require_open_season_write(CURRENT_SEASON, "TRANSFORM")
 
     client = get_bq_client()
     for step in ordered:

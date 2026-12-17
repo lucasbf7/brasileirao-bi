@@ -12,3 +12,18 @@ def require_hml() -> None:
             "Esperado: brasileirao-bi-analytics."
             "brasileirao_bi_hml"
         )
+
+
+def require_open_season_write(season: int, operation: str) -> None:
+    """Bloqueia gravacoes operacionais de temporadas encerradas (HML).
+
+    Scripts QA que gravam exclusivamente em qa_* continuam permitidos,
+    mas devem executar fora dos entrypoints operacionais.
+    """
+    require_hml()
+    from brasileirao_bi.config.seasons import is_closed_season
+    if is_closed_season(int(season)):
+        raise RuntimeError(
+            f"[BLOQUEADO] {operation}: temporada {season} encerrada. "
+            "Nao reconstruir objetos operacionais; use scripts QA isolados."
+        )

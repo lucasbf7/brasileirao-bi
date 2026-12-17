@@ -6,7 +6,7 @@ from google.cloud import bigquery
 
 from brasileirao_bi.bq.client import table_id
 from brasileirao_bi.config.seasons import CURRENT_SEASON
-from brasileirao_bi.config.environment import require_hml
+from brasileirao_bi.config.environment import require_hml, require_open_season_write
 
 
 SEASON = CURRENT_SEASON
@@ -376,6 +376,9 @@ def upload_dataframe(
     df: pd.DataFrame,
     table_name: str,
 ) -> None:
+    require_hml()
+    if not table_name.startswith("qa_"):
+        require_open_season_write(CURRENT_SEASON, f"MONTE CARLO UPLOAD {table_name}")
     destination = table_id(table_name)
     job_config = bigquery.LoadJobConfig(write_disposition="WRITE_TRUNCATE")
     client.load_table_from_dataframe(df, destination, job_config=job_config).result()
@@ -389,6 +392,7 @@ def run_monte_carlo(
     seed: int = DEFAULT_SEED,
 ) -> None:
     require_hml()
+    require_open_season_write(CURRENT_SEASON, "MONTE CARLO")
     if int(season) != CURRENT_SEASON:
         raise RuntimeError(
             f"Monte Carlo: season={season} difere da CURRENT_SEASON={CURRENT_SEASON}"

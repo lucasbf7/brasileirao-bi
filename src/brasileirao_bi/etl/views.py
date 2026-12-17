@@ -6,7 +6,7 @@ from google.cloud import bigquery
 
 from brasileirao_bi.etl.transforms.mart import run_query
 from brasileirao_bi.bq.client import table_id
-from brasileirao_bi.config.environment import require_hml
+from brasileirao_bi.config.environment import require_hml, require_open_season_write
 from brasileirao_bi.config.seasons import CURRENT_SEASON, model_table_name
 
 SQL_DIR = Path(__file__).resolve().parents[3] / "sql"
@@ -28,6 +28,7 @@ def create_view_from_file(client: bigquery.Client, filename: str, view_name: str
 
 
 def run_views_layer(client: bigquery.Client) -> None:
+    require_open_season_write(CURRENT_SEASON, "VIEWS LEGADAS")
     print("\n=== Criando views analíticas ===\n")
 
     create_view_from_file(client, "dim_teams.sql", "vw_dim_teams")
@@ -121,6 +122,8 @@ def run_seasonal_views_layer(
     rendered = render_seasonal_views(year, phase)
     if not execute:
         return [name for name, _ in rendered]
+
+    require_open_season_write(year, f"VIEWS {phase.upper()}")
 
     # Antes de qualquer DDL, exige calendario 2027 valido em raw_matches.
     from brasileirao_bi.etl.curated import validate_curated_inputs
@@ -225,6 +228,8 @@ def run_seasonal_analytics(
     if not execute:
         return pre + [f"monte_carlo_results_{year}",
                       f"monte_carlo_position_distribution_{year}"] + post
+
+    require_open_season_write(year, "ANALYTICS INTEGRADO")
 
     # A funcao de views faz os prechecks ANTES da primeira escrita.
     run_seasonal_views_layer(client, year, phase="pre", execute=True)

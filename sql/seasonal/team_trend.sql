@@ -4,11 +4,12 @@ WITH f AS (
     {season} AS season,
     team_id,
 
-    ppj_acumulado_overall AS ppj_geral,
-    ppj_last5_overall AS ppj_last5,
+    MAX(ppj_acumulado_overall) AS ppj_geral,
+    MAX(ppj_last5_overall) AS ppj_last5,
 
-    (ppj_last5_overall - ppj_acumulado_overall) AS delta_ppj_forma
+    (MAX(ppj_last5_overall) - MAX(ppj_acumulado_overall)) AS delta_ppj_forma
   FROM `{project_id}.{dataset}.agg_form_{season}`
+  GROUP BY team_id
 )
 
 SELECT

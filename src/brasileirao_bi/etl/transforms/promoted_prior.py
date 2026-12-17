@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 
 from brasileirao_bi.bq.client import table_id
-from brasileirao_bi.config.environment import require_hml
+from brasileirao_bi.config.environment import require_hml, require_open_season_write
 from brasileirao_bi.config.seasons import CURRENT_SEASON, operational_table_name
 
 
@@ -32,6 +32,8 @@ def create_agg_promoted_prior(client, season: int | None = None,
         raise ValueError(f'Temporada de referencia invalida: {year}')
 
     target = target_table or operational_table_name('agg_promoted_prior', season=year)
+    if not target.startswith('qa_'):
+        require_open_season_write(year, f'PRIOR {target}')
     if not _NAME_RE.fullmatch(target):
         raise ValueError(f'Nome de tabela invalido: {target!r}')
 

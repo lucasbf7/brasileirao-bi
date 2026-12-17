@@ -12,7 +12,7 @@ import re
 from google.cloud import bigquery
 
 from brasileirao_bi.bq.client import table_id
-from brasileirao_bi.config.environment import require_hml
+from brasileirao_bi.config.environment import require_hml, require_open_season_write
 from brasileirao_bi.config.seasons import CURRENT_SEASON, operational_table_name
 
 _TABLE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -47,6 +47,8 @@ def apply_dynamic_promoted_prior(
             raise ValueError(f"Nome de tabela invalido: {name}")
     if source_running.startswith("qa_") != target_table.startswith("qa_"):
         raise ValueError("Execucao QA exige origem e destino qa_")
+    if not target_table.startswith("qa_"):
+        require_open_season_write(year, f"PRIOR UPDATE {target_table}")
 
     raw = table_id("raw_matches")
     identity = table_id("map_club_identity")
