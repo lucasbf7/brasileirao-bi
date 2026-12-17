@@ -47,8 +47,12 @@ ranked AS (
       PARTITION BY b.season
       ORDER BY
         b.pontos_projetados DESC,
+        CASE WHEN b.jogos_restantes = 0 THEN s.vitorias END DESC,
+        CASE WHEN b.jogos_restantes = 0 THEN s.saldo_gols END DESC,
+        CASE WHEN b.jogos_restantes = 0 THEN s.gols_pro END DESC,
         b.team_id
     ) AS posicao_projetada
+
   FROM base b
   LEFT JOIN season_stats s USING (team_id)
 )
