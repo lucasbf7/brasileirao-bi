@@ -24,11 +24,16 @@ SELECT
   a.team_id AS anchor_team_id,
   a.team_name AS anchor_team_name,
   a.team_short_name AS anchor_team_short_name,
+  
+  -- Compatibilidade com o filtro principal do Looker
+  a.team_short_name AS team_short_name,
+  
   a.posicao_atual AS anchor_posicao_atual,
-
+  
+  -- Dados do concorrente
   b.team_id,
   b.team_name,
-  b.team_short_name,
+  b.team_short_name AS concorrente_short_name,
   b.team_abbr,
   b.posicao_atual,
   b.posicao_projetada,
